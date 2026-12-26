@@ -30,7 +30,12 @@ async function named(page, view) {
   });
   assert.deepEqual(problems, [], view);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  assert(overflow <= 1, view + ' overflows by ' + overflow);
+  if (overflow > 1) {
+    const bounds = await page.evaluate(() => Array.from(document.querySelectorAll('body *'))
+      .filter((e) => e.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 6).map((e) => [e.id || e.tagName, Math.ceil(e.getBoundingClientRect().right)]));
+    assert.fail(view + ' overflows by ' + overflow + ' ' + JSON.stringify(bounds));
+  }
 }
 async function download(page, fn) {
   const file = page.waitForEvent('download');
@@ -410,7 +415,7 @@ async function restoreNotes(page, file, allow = false) {
       await (await other.request.get(origins[2] + '/api/notes?history=1')).json(),
       noteHistory,
     );
-    report.widths = [320, 390, 768, 1024, 1440];
+    report.widths = [320, 360, 390, 768, 1024, 1440];
     for (const width of report.widths) {
       await other.setViewportSize({ width, height: 844 });
       for (const panel of ['audio', 'notes', 'subs', 'picture']) {

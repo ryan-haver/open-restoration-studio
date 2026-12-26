@@ -29,7 +29,7 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  min-width: 320px;
+  min-width: min(320px, 100%);
 }
 [hidden] {
   display: none !important;
@@ -1353,10 +1353,30 @@ kbd {
     font-size: 13px;
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 400px) {
+  #top {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .brand {
+    min-width: 0;
+    flex-shrink: 1;
+    line-height: 1.15;
+  }
+  #export {
+    gap: 4px;
+    padding-inline: 7px;
+  }
   #tabs {
+    gap: 2px;
     padding: 0 5px;
   }
+  #tabs button {
+    padding-inline: 2px;
+    gap: 3px;
+  }
+}
+@media (max-width: 360px) {
   #rate {
     display: none;
   }
