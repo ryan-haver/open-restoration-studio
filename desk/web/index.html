@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Projects · Restoration Studio</title>
+    <link rel="icon" href="/ui/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/ui/desk.css" />
+    <script type="module" src="/ui/desk.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to work area</a>
+    <header>
+      <div class="rail">
+        <a class="brand" href="#home"
+          ><img alt="" src="/ui/icon.svg" width="30" height="30" /><span>Restoration Studio</span></a
+        >
+        <nav aria-label="Workspace">
+          <a href="#home" id="home">Projects</a>
+          <a href="#activity" id="activity">Activity <span id="jobs"></span></a>
+        </nav>
+        <div class="right">
+          <span id="signal" role="status">Connecting</span
+          ><button class="circle" data-act="help" title="Studio guide" aria-label="Studio guide">?</button>
+        </div>
+      </div>
+    </header>
+    <div id="alert" hidden role="alert"></div>
+    <main id="main" tabindex="-1"><p class="muted">Opening your workspace…</p></main>
+    <footer><span>Restoration Studio</span><span id="storage"></span></footer>
+    <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,42 @@
+name: restoration-studio-projects
+services:
+  projects:
+    profiles: [production]
+    image: restoration-studio-projects:latest
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: Dockerfile.projects
+      args:
+        STUDIO_BUILD: ${STUDIO_BUILD:-local}
+        PYTHON_IMAGE: ${STUDIO_BASE_IMAGE:-python:latest}
+    environment:
+      STUDIO_EXPECT_BUILD: ${STUDIO_BUILD:-local}
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${PROJECTS_PORT:-8777}:8777"
+    networks: [private]
+    volumes:
+      - type: volume
+        source: production
+        target: /studio/production
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    stop_grace_period: 2m
+    mem_limit: 8g
+    cpus: 4.0
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+volumes:
+  production: {}
+networks:
+  private:
+    internal: true

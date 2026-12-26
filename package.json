@@ -1,0 +1,13 @@
+{
+  "name": "restoration-studio",
+  "private": true,
+  "type": "module",
+  "description": "Browser acceptance tools for Restoration Studio",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  },
+  "license": "Apache-2.0"
+}

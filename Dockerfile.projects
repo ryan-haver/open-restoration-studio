@@ -1,0 +1,33 @@
+# Manual production only. Workstation providers and the pilot library stay outside this image.
+ARG PYTHON_IMAGE=python:latest
+FROM ${PYTHON_IMAGE}
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1 \
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HOME=/tmp
+WORKDIR /studio/app
+COPY requirements.txt requirements-projects.txt ./
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg tini \
+ && python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements-projects.txt \
+ && python -m pip check \
+ && python -c "import aiohttp, numpy, PIL" \
+ && ffmpeg -nostdin -v error -f lavfi -i testsrc2=s=160x120:d=0.12 -c:v libx264 -f null - \
+ && ffprobe -version \
+ && mkdir -p /studio/production /studio/inbox \
+ && chown 10001:10001 /studio/production \
+ && chmod 0700 /studio/production
+COPY studio.py projects.py ./
+COPY web/ ./web/
+COPY desk/ ./desk/
+COPY tools/workspace_snapshot.py tools/import_cut.py tools/review_media.py ./tools/
+RUN python -B -c "from desk.http import board; import sys; sys.path.insert(0, 'tools'); from import_cut import prepare"
+ARG STUDIO_BUILD=local
+ARG PYTHON_IMAGE
+ENV STUDIO_BUILD=${STUDIO_BUILD}
+LABEL org.opencontainers.image.revision="${STUDIO_BUILD}" \
+      org.opencontainers.image.base.name="${PYTHON_IMAGE}" \
+      restoration-studio.local/role="projects"
+USER 10001:10001
+EXPOSE 8777
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=3s --retries=3 CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8777/readyz', timeout=3).close()"]
+ENTRYPOINT ["/usr/bin/tini","--","python","-B","projects.py","--bind","0.0.0.0","--production-root","/studio/production/live"]

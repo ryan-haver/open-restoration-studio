@@ -1,0 +1,196 @@
+"""Language and voice dependency edges, explicit authorizations and view models."""
+
+from __future__ import annotations
+from . import language as english, casting as cast, continuity
+from .core import fingerprint, number, require, require_file, safe, text
+
+ACTIONS = (
+    "openSrt",
+    "reviewNotes",
+    "terms",
+    "draft",
+    "adopt",
+    "signLanguage",
+    "performer",
+    "takeRequest",
+    "selectTake",
+    "bed",
+    "levels",
+    "signMix",
+    "originalOnly",
+    "newLanguage",
+)
+
+
+def actions(st, ep, results, p, action):
+    d = ep["draft"]
+    require("conform" in results, "Choose a verified reference first.")
+    if action == "reviewNotes":
+        continuity.apply(st, ep, results, p)
+        return
+    if action == "openSrt":
+        a = st.data("assets", p.get("asset"))
+        require(
+            a["role"] == "english"
+            and a["episode"] == ep["id"]
+            and p.get("replace") is True,
+            "Confirm the timed file and current episode.",
+        )
+        f = safe(st.root, "assets", a["file"], file=True)
+        require_file(f, a["sha"])
+        rows = english.parse_srt(f, results["conform"]["clock"])
+        d.update(cues=rows, imported=a["id"], originDraft=a["id"])
+        st.invalidate(ep, "translation")
+    elif action == "terms":
+        d["glossary"] = text(p.get("terms", ""), 2400, blank=True, lines=True)
+        st.invalidate(ep, "translation")
+    elif action == "draft":
+        stage = english.request(st, ep, p)
+        st.invalidate(ep, stage)
+    elif action == "adopt":
+        stage = english.adopt(st, ep, p, results)
+        st.invalidate(ep, "translation" if stage == "transcript" else "language")
+    elif action == "newLanguage":
+        st.invalidate(ep, "language")
+    elif action == "signLanguage":
+        sig = english.sign(ep, results, p)
+        st.invalidate(ep, "take")
+        st.update(ep, "bilingual approval", sig)
+        return
+    elif action == "performer":
+        member = cast.casting(st, ep, p)
+        st.invalidate(ep, "take")
+        st.update(ep, "casting", member)
+        return
+    elif action == "takeRequest":
+        cast.prepare_take(st, ep, p)
+        st.invalidate(ep, "take")
+    elif action == "selectTake":
+        cast.choose_take(st, ep, p)
+        st.invalidate(ep, "mix")
+    elif action == "bed":
+        cast.assign_bed(st, ep, p)
+        st.invalidate(ep, "mix")
+    elif action == "levels":
+        d["dialogueGain"] = number(p.get("dialogueGain", 0), -48, 12)
+        d["bedGain"] = number(p.get("bedGain", -3), -48, 12)
+        st.invalidate(ep, "mix")
+    elif action == "signMix":
+        sig = cast.sign(ep, results.get("mix"), p)
+        d["goal"] = "dub"
+        st.invalidate(ep, "master")
+        st.update(ep, "performance and mix approval", sig)
+        return
+    elif action == "originalOnly":
+        d["dub"] = False
+        d["goal"] = "english"
+        st.invalidate(ep, "master")
+    st.update(ep, action, {"draft": fingerprint(d)})
+
+
+def eligible(ep, kind):
+    d = ep["draft"]
+    require("conform" in ep["versions"], "Complete the reference first.")
+    if kind in ("transcript", "translation"):
+        provider = "whisper" if kind == "transcript" else "qwen"
+        require(
+            d["mode"] != "manual"
+            and d["adapterIds"].get(provider)
+            and not ep["signatures"].get("language"),
+            "Confirm a new local draft request.",
+        )
+    elif kind == "language":
+        require(
+            "render" in ep["versions"] and d["cues"],
+            "Render a picture and prepare English first.",
+        )
+    elif kind == "take":
+        cast.work_ready(ep)
+        require(d.get("takeRequest"), "Choose a cue and confirm this performer.")
+    elif kind == "mix":
+        cast.work_ready(ep)
+        require(d["selected"], "Select a performance first.")
+    elif kind == "master":
+        from .master import verify_plan
+
+        verify_plan(ep)
+
+
+def view(st, ep, results):
+    detail = results.get("conform")
+    takes = []
+    for row in st.sql(
+        "SELECT id,result,kind,state FROM jobs WHERE episode=? AND kind='take' AND state='done' ORDER BY rowid DESC",
+        ep["id"],
+    ):
+        for t in cast.take_rows(row):
+            takes.append(t | {"job": row["id"]})
+    d = ep["draft"]
+    basis = {r["id"]: cast.line_basis(ep, r) for r in cast.spoken(d)}
+    for take in takes:
+        take["current"] = take["basis"] == basis.get(take["cue"]) and (
+            d["mode"] != "manual" or take["kind"] == "recorded"
+        )
+    return dict(
+        takes=takes,
+        languageChecks=english.checks(d["cues"], detail["clock"]) if detail else [],
+        choices=dict(languages=english.LANGUAGES, presets=cast.PRESETS),
+        includeMix=cast.ready(ep) and d["dub"],
+    )
+
+
+def invalidate(ep, stage):
+    d = ep["draft"]
+    all_stages = {
+        "probe",
+        "conform",
+        "sample",
+        "render",
+        "transcript",
+        "translation",
+        "language",
+        "take",
+        "mix",
+        "master",
+    }
+    losses = {
+        "probe": all_stages,
+        "conform": all_stages - {"probe"},
+        "sample": {"sample", "render", "language", "take", "mix", "master"},
+        "render": {"render", "language", "take", "mix", "master"},
+        "transcript": {
+            "transcript",
+            "translation",
+            "language",
+            "take",
+            "mix",
+            "master",
+        },
+        "translation": {"translation", "language", "take", "mix", "master"},
+        "language": {"language", "take", "mix", "master"},
+        "take": {"take", "mix", "master"},
+        "mix": {"mix", "master"},
+        "master": {"master"},
+    }[stage]
+    for key in losses:
+        ep["versions"].pop(key, None)
+        ep.get("inspections", {}).pop(key, None)
+    if not ep.get("inspections"):
+        ep.pop("inspections", None)
+    for key, decision in (
+        ("sample", "sample"),
+        ("render", "picture"),
+        ("language", "language"),
+        ("mix", "mix"),
+        ("master", "release"),
+    ):
+        if key in losses:
+            ep["signatures"].pop(decision, None)
+    if "language" in losses:
+        d["languageOK"] = False
+        cast.reset(d)
+    if "mix" in losses:
+        d["dub"] = False
+    if "conform" in losses:
+        d.update(cast.defaults())
+        d.update(cues=[], imported=None, originDraft="manual", transcriptUsed=None)

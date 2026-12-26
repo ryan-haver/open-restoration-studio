@@ -1,0 +1,11 @@
+# Optional read-only source directory. Resolve with compose.projects.yaml.
+services:
+  projects:
+    command: ["--inbox", "/studio/inbox"]
+    volumes:
+      - type: bind
+        source: ${STUDIO_INBOX:?Set STUDIO_INBOX to an existing media-only folder}
+        target: /studio/inbox
+        read_only: true
+        bind:
+          create_host_path: false

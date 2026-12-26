@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Restoration Studio</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="studio.css" />
+    <script src="studio.js" type="module"></script>
+  </head>
+  <body>
+    <header id="top">
+      <div class="brand"><img src="icon.svg" alt="" /><b>Restoration Studio</b></div>
+      <span id="project"></span>
+      <div class="push"></div>
+      <button
+        id="help"
+        class="icon"
+        title="Guide and shortcuts (?)"
+        aria-label="Guide and shortcuts"
+        data-icon="help"
+      ></button>
+      <button id="export" class="control" data-icon="export">Export</button>
+    </header>
+    <main>
+      <section id="workspace" aria-label="Video review">
+        <div id="bar">
+          <button id="cut" class="bare" title="Select episode or scene (E)">
+            <span id="episode"></span><b id="cutTitle">Opening project…</b><i data-icon="down"></i>
+          </button>
+          <div class="push"></div>
+          <button class="control" id="variant" title="Choose a picture version">
+            <span id="variantTitle">Picture</span><i data-icon="down"></i>
+          </button>
+          <button
+            class="control"
+            id="compare"
+            title="Compare pictures (C)"
+            data-icon="compare"
+            aria-pressed="false"
+          >
+            Compare
+          </button>
+        </div>
+        <div id="player">
+          <div id="screen">
+            <video id="film" playsinline preload="auto" disablepictureinpicture></video>
+            <div id="picture" hidden>
+              <canvas id="image" aria-label="Current review frame"></canvas>
+              <div id="labelA" class="tag"></div>
+              <div id="labelB" class="tag"></div>
+              <div id="divider">
+                <button
+                  id="handle"
+                  role="slider"
+                  aria-label="Split position"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="50"
+                  data-icon="wipe"
+                ></button>
+              </div>
+              <div id="caption"></div>
+            </div>
+            <div id="busy" role="status">Opening picture…</div>
+            <button id="zoomReset" hidden class="control" data-icon="zoomOut">Fit</button>
+            <div id="rec" hidden>Recording</div>
+          </div>
+          <div id="below" hidden></div>
+          <div id="controls">
+            <div id="scrub">
+              <canvas id="wave" aria-hidden="true"></canvas>
+              <input id="seek" type="range" min="0" max="100" step="1" value="0" aria-label="Picture frame" />
+              <div id="tip" hidden></div>
+            </div>
+            <div id="transport">
+              <button
+                id="play"
+                class="play"
+                data-icon="play"
+                aria-label="Play"
+                title="Play or pause (Space)"
+              ></button>
+              <button
+                id="back"
+                class="icon"
+                data-icon="back"
+                title="Previous frame (comma)"
+                aria-label="Previous frame"
+              ></button>
+              <button
+                id="forward"
+                class="icon"
+                data-icon="next"
+                title="Next frame (period)"
+                aria-label="Next frame"
+              ></button>
+              <button id="position" title="Go to time or source frame (G)">
+                <span id="now">00:00.000</span><span id="end"></span>
+              </button>
+              <button id="frame" title="Go to source frame"></button>
+              <div class="push"></div>
+              <button
+                class="icon"
+                id="volume"
+                title="Volume (M to mute)"
+                data-icon="volume"
+                aria-label="Volume"
+              ></button>
+              <button class="bare" id="rate" title="Playback speed">1×</button>
+              <button
+                class="icon"
+                id="cc"
+                data-icon="cc"
+                title="Subtitles (S)"
+                aria-label="Subtitle display"
+              ></button>
+              <button
+                class="icon"
+                id="expand"
+                data-icon="expand"
+                title="Full screen (F)"
+                aria-label="Full screen"
+              ></button>
+            </div>
+          </div>
+        </div>
+        <div id="foot">
+          <span id="details"></span>
+          <div class="push"></div>
+          <button class="link" id="origin"></button>
+        </div>
+      </section>
+      <aside id="inspector">
+        <nav id="tabs" aria-label="Review panels">
+          <button data-panel="subs" aria-pressed="true">Subtitles</button>
+          <button data-panel="picture" aria-pressed="false">Picture</button>
+          <button data-panel="audio" aria-pressed="false">Audio</button>
+          <button data-panel="notes" aria-pressed="false">Notes<span id="noteCount"></span></button>
+        </nav>
+        <section id="subsPanel" class="panel">
+          <div class="tools">
+            <label class="search"
+              ><i data-icon="search"></i
+              ><input id="search" type="search" placeholder="Search subtitles" aria-label="Search subtitles"
+            /></label>
+            <button
+              id="filters"
+              class="icon control"
+              data-icon="filter"
+              aria-label="Filter subtitles"
+              title="Filter and display"
+            ></button>
+          </div>
+          <div class="summary">
+            <span id="cueCount"></span>
+            <div class="push"></div>
+            <button class="link" id="follow" data-icon="track" aria-pressed="true">Follow</button>
+          </div>
+          <div class="list" id="cues" aria-label="English subtitle cues"></div>
+          <div class="panelFoot">
+            <button id="terms" class="link" data-icon="book">Glossary</button>
+            <div class="push"></div>
+            <button id="edit" class="link" data-icon="pen">Review cue</button>
+          </div>
+        </section>
+        <section id="picturePanel" class="panel" hidden>
+          <div id="picOptions"></div>
+          <div class="summary">
+            <span id="issueCount"></span>
+            <div class="push"></div>
+            <button id="issueFilter" class="link">This shot</button>
+          </div>
+          <div id="issues" class="list"></div>
+          <div class="panelFoot">
+            <span id="plateStatus"></span>
+            <div class="push"></div>
+            <button class="link" id="markFrame" data-icon="plus">Add note</button>
+          </div>
+        </section>
+        <section id="audioPanel" class="panel" hidden><div class="list padded" id="sound"></div></section>
+        <section id="notesPanel" class="panel" hidden>
+          <div class="tools">
+            <label class="search"
+              ><i data-icon="search"></i
+              ><input
+                id="findNote"
+                type="search"
+                placeholder="Search notes"
+                aria-label="Search notes" /></label
+            ><button id="addNote" class="primary" data-icon="plus">Note</button>
+          </div>
+          <div class="summary">
+            <span id="notesTotal"></span>
+            <div class="push"></div>
+            <button class="link" id="scope">All cuts</button>
+          </div>
+          <div class="list" id="notes"></div>
+          <div class="panelFoot">
+            <button id="loadNotes" class="link" data-icon="import">Import</button>
+            <div class="push"></div>
+            <button id="author" class="link" data-icon="person">Reviewer</button>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <dialog id="modal" aria-labelledby="heading">
+      <div class="head">
+        <h2 id="heading"></h2>
+        <button id="close" class="icon" data-icon="close" aria-label="Close"></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="menu" popover="auto"></div>
+    <div role="status" id="toast" hidden></div>
+    <noscript>Enable JavaScript to open this private review project.</noscript>
+  </body>
+</html>

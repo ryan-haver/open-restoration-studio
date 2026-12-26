@@ -1,0 +1,782 @@
+"""Single event-loop writer. Every command checks the edition the operator saw."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from . import (
+    treatments,
+    cadence,
+    language,
+    dialogue,
+    casting,
+    routing,
+    master,
+    inspection,
+    handoff,
+)
+from .core import (
+    STAGES,
+    MODES,
+    Conflict,
+    Problem,
+    code,
+    encode,
+    fingerprint,
+    ident,
+    master_digest,
+    now,
+    number,
+    one,
+    require,
+    safe,
+    space,
+    text,
+)
+
+DDL = """
+CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS episodes (id TEXT PRIMARY KEY, project TEXT NOT NULL, rev INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, episode TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jobs (
+ id TEXT PRIMARY KEY, episode TEXT NOT NULL, rev INTEGER NOT NULL, kind TEXT NOT NULL,
+ state TEXT NOT NULL, queued TEXT NOT NULL, started TEXT, ended TEXT, lease TEXT, pid INTEGER,
+ detail TEXT, progress REAL, fingerprint TEXT NOT NULL, inputs TEXT NOT NULL, result TEXT, previous TEXT
+);
+CREATE INDEX IF NOT EXISTS queue ON jobs(state,queued);
+CREATE INDEX IF NOT EXISTS history ON jobs(episode,queued);
+CREATE UNIQUE INDEX IF NOT EXISTS single_active ON jobs(episode) WHERE state IN ('queued','running','stopping');
+CREATE TABLE IF NOT EXISTS decisions(seq INTEGER PRIMARY KEY, episode TEXT, rev INTEGER, event TEXT, at TEXT, receipt TEXT);
+CREATE TABLE IF NOT EXISTS settings(id TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+PUBLIC_JOB = "id,episode,rev,kind,state,queued,started,ended,detail,progress,previous"
+ACTIVE = ("queued", "running", "stopping")
+
+
+def normalize(ep):
+    # Older development editions remain available in history. Fill fields in
+    # memory and require a fresh readback before any new release decision.
+    d = ep["draft"]
+    if "cast" not in d or "adapterIds" not in d:
+        d = language.defaults() | casting.defaults() | d
+        d["cues"] = [
+            language.cue(row, row["in"], row["out"], row["id"])
+            for row in d.get("cues", [])
+        ]
+        ep["draft"] = d
+        ep["signatures"].pop("release", None)
+    old = ep["signatures"].get("release")
+    if old and not old.get("verification"):
+        ep["signatures"].pop("release", None)
+    return ep
+
+
+def fresh(mode):
+    return dict(
+        mode=mode,
+        title=1,
+        angle=1,
+        audio=0,
+        fields="progressive",
+        confirmed=False,
+        **treatments.defaults(),
+        **language.defaults(),
+        **casting.defaults(),
+        source=None,
+        sourceRole="source",
+    )
+
+
+def validate_cues(rows, end, lead=0):
+    require(
+        isinstance(rows, list) and len(rows) <= 6000,
+        "Use up to 6,000 subtitles in a cut.",
+    )
+    out = []
+    previous = lead
+    used = set()
+    for index, row in enumerate(rows, 1):
+        require(type(row) is dict, "Check subtitle format.")
+        a, b = row.get("in"), row.get("out")
+        require(
+            type(a) is int and type(b) is int and previous <= a < b <= end,
+            f"Check the order, overlap or end of subtitle {index}.",
+        )
+        cue = ident(row["id"]) if row.get("id") else code()
+        require(cue not in used, "Duplicate subtitle ID. Reload and try again.")
+        used.add(cue)
+        out.append(language.cue(row, a, b, cue))
+        previous = b
+    return out
+
+
+def amend(d, action, p, results):
+    if action == "selection":
+        d.update(treatments.defaults())
+        d.update(
+            title=number(p.get("title", 1), 1, 99),
+            angle=number(p.get("angle", 1), 1, 9),
+            audio=number(p.get("audio", 0), 0, 63),
+            confirmed=False,
+            cues=[],
+            languageOK=False,
+        )
+        return "probe"
+    if action == "confirm":
+        require(
+            "probe" in results and p.get("confirmed") is True,
+            "Inspect the selected picture and listen before confirming.",
+        )
+        cadence.select(d, p, results["probe"])
+        d.update(treatments.defaults())
+        d.update(confirmed=True, cues=[], languageOK=False, tail=p.get("tail") is True)
+        return "conform"
+    if action == "mode":
+        treatments.reset_mode(d, one(p.get("mode"), MODES))
+        if d["mode"] == "manual":
+            casting.manual(d)
+        return "sample"
+    if action == "cues":
+        require("conform" in results, "Set the program clock first.")
+        measured = results["conform"]["clock"]
+        rows = validate_cues(p.get("cues"), measured["end"], measured["lead"])
+        if (
+            rows != d["cues"]
+            and d.get("imported")
+            and d["originDraft"] == d["imported"]
+        ):
+            d["originDraft"] = "edited-" + d["imported"]
+        d["cues"] = rows
+        d["languageOK"] = False
+        return "translation"
+    raise Problem("This action is not available.")
+
+
+def eligible(ep, kind):
+    stages = ep["versions"]
+    d = ep["draft"]
+    require(d["source"], "Add source media first.")
+    if kind == "probe":
+        return
+    if kind == "conform":
+        require("probe" in stages and d["confirmed"], "Confirm the program first.")
+    elif kind in ("sample", "render"):
+        require("conform" in stages, "Prepare the reference first.")
+        if kind == "render":
+            require(
+                treatments.signed(ep, "sample"),
+                "Approve this sample before the full render.",
+            )
+    elif kind in ("transcript", "translation", "language", "take", "mix"):
+        dialogue.eligible(ep, kind)
+    elif kind == "master":
+        dialogue.eligible(ep, kind)
+        require(
+            "render" in stages and treatments.signed(ep, "picture"),
+            "Approve the full picture before delivery.",
+        )
+    else:
+        raise Problem("Unknown operation.")
+
+
+class Store:
+    def __init__(self, root, providers=None):
+        self.providers = providers or {}
+        self.root = root
+        for key in ("assets", "attempts", "editions", "inbox", "reviews", "receiving"):
+            safe(root, key).mkdir(exist_ok=True)
+        self.db = sqlite3.connect(safe(root, "production.sqlite3"), timeout=2)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(DDL + routing.SCHEMA)
+        with self.db:
+            routing.restart(self)
+            interrupted = self.sql(
+                "UPDATE jobs SET state='interrupted',ended=?,detail='Stopped during processing. Review and retry.' WHERE state IN ('running','stopping')",
+                now(),
+            )
+            self.sql("INSERT OR IGNORE INTO settings VALUES ('paused','0')")
+            if interrupted.rowcount or self.sql("SELECT 1 FROM jobs WHERE state='queued'").fetchone():
+                self.sql("UPDATE settings SET value='1' WHERE id='paused'")
+        self.guard = code()
+
+    def sql(self, q, *values):
+        return self.db.execute(q, values)
+
+    def close(self):
+        self.db.close()
+
+    def data(self, table, key):
+        assert table in ("projects", "episodes", "assets")
+        row = self.sql(f"SELECT data FROM {table} WHERE id=?", ident(key)).fetchone()
+        require(row, "This item no longer exists.")
+        return json.loads(row["data"])
+
+    def record(self, ep, event, receipt):
+        self.sql(
+            "INSERT INTO decisions(episode,rev,event,at,receipt) VALUES(?,?,?,?,?)",
+            ep["id"],
+            ep["rev"],
+            event,
+            now(),
+            encode(receipt),
+        )
+
+    def project(self, p):
+        with self.db:
+            return self._insert_project(p)
+
+    def _insert_project(self, p):
+        item = dict(
+            id=code(),
+            created=now(),
+            name=text(p.get("name"), 80),
+            language=text(p.get("language"), 48),
+            mode=one(p.get("mode"), MODES),
+            goal=one(p["goal"], master.GOALS) if p.get("goal") else None,
+        )
+        self.sql("INSERT INTO projects VALUES(?,?)", item["id"], encode(item))
+        return item
+
+    def episode(self, project, p):
+        with self.db:
+            return self._insert_episode(project, p)
+
+    def _insert_episode(self, project, p):
+        parent = self.data("projects", project)
+        title = text(p.get("name"), 100)
+        ep = dict(
+            id=code(),
+            project=project,
+            name=title,
+            language=parent["language"],
+            rev=1,
+            created=now(),
+            draft=fresh(parent["mode"])
+            | dict(goal=parent.get("goal"), audioTag="und", styled=False),
+            versions={},
+            signatures={},
+        )
+        self.sql(
+            "INSERT INTO episodes VALUES(?,?,?,?)", ep["id"], project, 1, encode(ep)
+        )
+        self.record(ep, "created", {"mode": parent["mode"]})
+        return ep
+
+    def get(self, key, rev=None):
+        ep = normalize(self.data("episodes", key))
+        candidate = ep["versions"].get("master")
+        if candidate and not json.loads(self.job(candidate)["result"]).get(
+            "masterSha256"
+        ):
+            ep["versions"].pop("master", None)
+            ep["signatures"].pop("release", None)
+        if rev is not None and (type(rev) is not int or ep["rev"] != rev):
+            raise Conflict(
+                "This episode changed. Reload the new version before saving."
+            )
+        return ep
+
+    def job(self, jid):
+        row = self.sql("SELECT * FROM jobs WHERE id=?", ident(jid)).fetchone()
+        require(row, "Unknown job.")
+        return dict(row)
+
+    def results(self, ep):
+        return {
+            stage: json.loads(self.job(k)["result"])
+            for stage, k in ep["versions"].items()
+        }
+
+    def update(self, ep, event, receipt):
+        routing.changed(self, ep)
+        rev = ep["rev"]
+        ep["rev"] += 1
+        ep["changed"] = now()
+        if (
+            self.sql(
+                "UPDATE episodes SET rev=?,data=? WHERE id=? AND rev=?",
+                ep["rev"],
+                encode(ep),
+                ep["id"],
+                rev,
+            ).rowcount
+            != 1
+        ):
+            raise Conflict("Save superseded. Reload before continuing.")
+        self.record(ep, event, receipt)
+
+    def invalidate(self, ep, stage):
+        dialogue.invalidate(ep, stage)
+
+    def asset(self, key, rev, a):
+        with self.db:
+            return self._attach(key, rev, a)
+
+    def disc_titles(self, project, asset, titles):
+        """Create all unconfirmed programs from a single verified inbox image or none."""
+        require(
+            asset.get("inbox") is True and asset.get("role") == "source"
+            and asset["file"].lower().endswith(".iso")
+            and type(titles) is list and 1 <= len(titles) <= 40
+            and all(type(n) is int and 1 <= n <= 99 for n in titles)
+            and len(set(titles)) == len(titles),
+            "Select one DVD image and up to 40 distinct titles from 1 to 99.",
+        )
+        created = []
+        with self.db:
+            for title in titles:
+                name = asset["file"][:-4][:84].strip() or "Disc"
+                ep = self._insert_episode(project, {"name": f"{name} · Title {title}"})
+                copy = dict(asset, id=code(), episode=ep["id"])
+                ep = self._attach(ep["id"], ep["rev"], copy)
+                ep["draft"]["title"] = title
+                self.update(ep, "disc title", {"title": title, "sha": asset["sha"]})
+                created.append(dict(episode=ep["id"], name=ep["name"],
+                                    detail="Analyze the title and confirm its soundtrack."))
+        return created
+
+    def _attach(self, key, rev, a):
+        ep = self.get(key, rev)
+        require(a["episode"] == key, "Asset does not belong to this episode.")
+        self.sql("INSERT INTO assets VALUES(?,?,?)", a["id"], key, encode(a))
+        if a["role"] == "source":
+            self.invalidate(ep, "probe")
+            ep["draft"] = fresh(ep["draft"]["mode"]) | dict(
+                source=a["id"],
+                goal=ep["draft"].get("goal"),
+                styled=ep["draft"].get("styled", False),
+                audioTag="und",
+            )
+        elif a["role"] in ("correction", "english", "effects", "take"):
+            require(
+                "conform" in ep["versions"], "Establish the program clock first."
+            )
+        else:
+            raise Problem("Choose a supported media role.")
+        self.update(ep, "media", {"asset": a["id"], "sha": a["sha"]})
+        return ep
+
+    def change(self, key, rev, action, p):
+        with self.db:
+            ep = self.get(key, rev)
+            results = self.results(ep)
+            if action in ("startFlow", "resumeFlow", "stopFlow"):
+                routing.decision(self, ep, action, p)
+            elif action == "delivery":
+                d = ep["draft"]
+                goal = one(p.get("goal"), master.GOALS)
+                audioTag = one(p.get("audioTag", "und"), master.TAGS)
+                d.update(goal=goal, audioTag=audioTag, styled=p.get("styled") is True)
+                self.invalidate(ep, "master")
+                self.update(
+                    ep, action, dict(goal=goal, audioTag=audioTag, styled=d["styled"])
+                )
+            elif action in dialogue.ACTIONS:
+                dialogue.actions(self, ep, results, p, action)
+            elif action == "approve":
+                master.verify_plan(ep, results)
+                result = results.get("master")
+                require(
+                    result
+                    and result.get("passed")
+                    and result.get("masterSha256")
+                    == result["files"]["master.mkv"]["sha"]
+                    and result.get("decisions") == master.signed_inputs(ep)
+                    and result["goal"] == master.intent(ep["draft"])
+                    and p.get("verification")
+                    == result["files"]["verification.json"]["sha"]
+                    and p.get("digest") == master_digest(ep),
+                    "Verify this exact master before signing.",
+                )
+                require(
+                    p.get("checked") is True
+                    and p.get("compared") is True
+                    and p.get("rights") is True,
+                    "Check playback, a second client, every track and distribution permission.",
+                )
+                signature = dict(
+                    digest=master_digest(ep),
+                    name=text(p.get("name"), 64),
+                    when=now(),
+                    file=result["files"]["master.mkv"]["sha"],
+                    verification=result["files"]["verification.json"]["sha"],
+                    playback=text(p.get("playback"), 240),
+                    tracksChecked=True,
+                    rightsConfirmed=True,
+                )
+                ep["signatures"]["release"] = signature
+                self.update(ep, "release", signature)
+            elif action in ("reviewShot", "reopenPicture"):
+                require(
+                    not self.sql(
+                        "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')",
+                        key,
+                    ).fetchone(),
+                    "Wait for the active job before changing shot checks.",
+                )
+                if action == "reviewShot":
+                    receipt = inspection.decision(ep, results, p)
+                else:
+                    plan = inspection.plan(ep, results)
+                    require(
+                        plan
+                        and p.get("job") == plan["job"]
+                        and plan["stage"] in ep["signatures"]
+                        and p.get("confirmed") is True,
+                        "Confirm the exact signed comparison before reopening.",
+                    )
+                    ep["signatures"].pop(plan["stage"])
+                    ep.get("inspections", {}).pop(plan["kind"], None)
+                    self.invalidate(
+                        ep, "render" if plan["kind"] == "sample" else "master"
+                    )
+                    receipt = dict(job=plan["job"], stage=plan["stage"])
+                self.update(ep, action, receipt)
+            elif action in ("recipe", "shots", "signPicture"):
+                require("conform" in results, "Confirm the source clock first.")
+                if action == "signPicture":
+                    receipt = treatments.approve(ep, results, p)
+                    self.invalidate(
+                        ep, "render" if p["stage"] == "sample" else "master"
+                    )
+                    self.update(ep, action, receipt)
+                else:
+                    if action == "recipe":
+                        treatments.recipe(ep, results, p, self)
+                    else:
+                        treatments.review_shots(ep, results, p, self)
+                    self.invalidate(ep, "sample")
+                    self.update(ep, action, {"settings": fingerprint(ep["draft"])})
+            elif action == "fork":
+                job = self.job(p.get("id"))
+                require(
+                    job["episode"] == key and job["state"] == "done",
+                    "Select a completed version from this episode.",
+                )
+                prior = normalize(json.loads(job["inputs"]))
+                ep.pop("routing", None)
+                ep.update(
+                    draft=prior["draft"],
+                    versions=prior["versions"],
+                    signatures=prior["signatures"],
+                    inspections=prior.get("inspections", {}),
+                )
+                self.invalidate(ep, job["kind"])
+                if job["kind"] != "master" or json.loads(job["result"]).get(
+                    "masterSha256"
+                ):
+                    ep["versions"][job["kind"]] = job["id"]
+                self.update(ep, "fork", {"from": job["id"]})
+            else:
+                stage = amend(ep["draft"], action, p, results)
+                if action == "mode":
+                    ep.pop("routing", None)
+                if action == "mode" and ep["draft"]["mode"] == "manual":
+                    self.invalidate(ep, "transcript")
+                self.invalidate(ep, stage)
+                self.update(ep, action, {"digest": master_digest(ep)})
+        return ep
+
+    def enqueue(self, key, rev, kind, previous=None):
+        with self.db:
+            ep = self.get(key, rev)
+            require(
+                not self.hold(), "Verify worker shutdown before processing more jobs."
+            )
+            eligible(ep, one(kind, STAGES))
+            check = self.sql(
+                "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')",
+                key,
+            ).fetchone()
+            if check:
+                raise Conflict("This episode is already in the queue.")
+            space(self.root)
+            jid = code()
+            self.sql(
+                """INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,previous)
+                        VALUES(?,?,?,?,'queued',?,?,?,?)""",
+                jid,
+                key,
+                rev,
+                kind,
+                now(),
+                fingerprint(ep),
+                encode(ep),
+                previous,
+            )
+            if ep.get("routing"):
+                routing.route(
+                    self,
+                    key,
+                    "scheduled",
+                    routing.panel(kind),
+                    "Processing the requested stage",
+                )
+            self.record(ep, "queued", {"id": jid, "kind": kind})
+        return jid
+
+    def claim(self):
+        routing.advance(self)
+        if self.paused() or self.hold():
+            return None
+        with self.db:
+            for row in self.sql(
+                "SELECT id,episode,rev,fingerprint,kind FROM jobs WHERE state='queued' ORDER BY rowid"
+            ):
+                ep = self.get(row["episode"])
+                if fingerprint(ep) != row["fingerprint"]:
+                    self.sql(
+                        "UPDATE jobs SET state='superseded',ended=?,detail='Inputs changed before processing.' WHERE id=?",
+                        now(),
+                        row["id"],
+                    )
+                    routing.stopped(
+                        self,
+                        ep,
+                        dict(row),
+                        "superseded",
+                        "Inputs changed before processing.",
+                    )
+                    continue
+                lease = code()
+                self.sql(
+                    "UPDATE jobs SET state='running',started=?,lease=? WHERE id=? AND state='queued'",
+                    now(),
+                    lease,
+                    row["id"],
+                )
+                return self.job(row["id"])
+        return None
+
+    def specification(self, j):
+        ep = json.loads(j["inputs"])
+        a = self.data("assets", ep["draft"]["source"])
+        require(a["episode"] == ep["id"], "Reconnect the original source.")
+        return dict(
+            root=str(self.root),
+            asset=a,
+            corrections=treatments.asset_map(self, ep),
+            **casting.spec_inputs(self, ep, j["kind"]),
+            id=j["id"],
+            kind=j["kind"],
+            lease=j["lease"],
+            episode=ep,
+            results=self.results(ep),
+        )
+
+    def progress(self, j, pid, step, percent):
+        with self.db:
+            self.sql(
+                "UPDATE jobs SET pid=?,detail=?,progress=? WHERE id=? AND lease=? AND state='running'",
+                pid,
+                step,
+                percent,
+                j["id"],
+                j["lease"],
+            )
+
+    def finish(self, j, state, detail, result=None, transient=False):
+        with self.db:
+            current = self.job(j["id"])
+            if current["lease"] != j["lease"] or current["state"] not in (
+                "running",
+                "stopping",
+            ):
+                return
+            ep = self.get(j["episode"])
+            if state == "interrupted":
+                # Keep the shutdown failure even if the row was already stopping.
+                self.sql("UPDATE settings SET value='1' WHERE id='paused'")
+            elif current["state"] == "stopping":
+                state, detail = (
+                    "cancelled",
+                    "Cancelled. Earlier verified work is unchanged.",
+                )
+            elif (
+                ep["rev"] != current["rev"] or fingerprint(ep) != current["fingerprint"]
+            ):
+                state, detail = (
+                    "superseded",
+                    "The inputs changed. The prior version remains active.",
+                )
+            if state == "done":
+                require(
+                    result
+                    and result["lease"] == j["lease"]
+                    and result["kind"] == j["kind"],
+                    "Result belongs to a different attempt.",
+                )
+                folder = safe(self.root, "attempts", j["id"], "output")
+                target = safe(self.root, "editions", j["id"])
+                require(not target.exists(), "Edition already exists.")
+                folder.rename(target)
+                self.invalidate(ep, j["kind"])
+                ep["versions"][j["kind"]] = j["id"]
+                self.update(
+                    ep,
+                    "published",
+                    {"job": j["id"], "fingerprint": fingerprint(result)},
+                )
+            routing.stopped(self, ep, current, state, detail, transient)
+            self.sql(
+                "UPDATE jobs SET state=?,ended=?,detail=?,result=?,progress=? WHERE id=? AND lease=?",
+                state,
+                now(),
+                detail,
+                encode(result) if state == "done" else None,
+                100 if state == "done" else None,
+                j["id"],
+                j["lease"],
+            )
+
+    def cancel(self, jid):
+        with self.db:
+            j = self.job(jid)
+            require(j["state"] in ACTIVE, "This job is already finished.")
+            queued = j["state"] == "queued"
+            if queued:
+                routing.stopped(
+                    self,
+                    self.get(j["episode"]),
+                    j,
+                    "cancelled",
+                    "Cancelled. Resume this episode deliberately.",
+                )
+            self.sql(
+                "UPDATE jobs SET state=?,ended=?,detail=? WHERE id=?",
+                "cancelled" if queued else "stopping",
+                now() if queued else None,
+                "Cancelled before processing. Previous versions are unchanged."
+                if queued
+                else "Stopping this job.",
+                jid,
+            )
+
+    def retry(self, jid):
+        j = self.job(jid)
+        require(
+            j["state"] in ("failed", "cancelled", "interrupted"),
+            "Choose an interrupted job.",
+        )
+        latest = self.sql(
+            "SELECT id FROM jobs WHERE episode=? ORDER BY rowid DESC LIMIT 1",
+            j["episode"],
+        ).fetchone()
+        require(latest and latest["id"] == jid, "A newer attempt exists. Check Activity first.")
+        return self.enqueue(j["episode"], j["rev"], j["kind"], jid)
+
+    def shutdown_hold(self, job):
+        with self.db:
+            self.sql("INSERT OR REPLACE INTO settings VALUES ('shutdown',?)", job)
+            self.sql("UPDATE settings SET value='1' WHERE id='paused'")
+
+    def hold(self):
+        row = self.sql("SELECT value FROM settings WHERE id='shutdown'").fetchone()
+        return row[0] if row else None
+
+    def acknowledge(self, job, checked):
+        from .core import ownership
+        from pathlib import Path
+
+        require(
+            checked is True and self.hold() == ident(job),
+            "Verify the interrupted process and device first.",
+        )
+        for lab in {cfg["device"] for cfg in self.providers.values()}:
+            with ownership(Path(lab), "gpu.lock"):
+                pass
+        old = self.job(job)
+        with self.db:
+            self.sql("DELETE FROM settings WHERE id='shutdown' AND value=?", job)
+            self.record(self.get(old["episode"]), "shutdown checked", {"job": job})
+
+    def paused(self):
+        return (
+            self.sql("SELECT value FROM settings WHERE id='paused'").fetchone()[0]
+            == "1"
+        )
+
+    def pause(self, value):
+        require(type(value) is bool, "Choose pause or resume.")
+        require(
+            value or not self.hold(), "Inspect the interrupted job before resuming."
+        )
+        with self.db:
+            self.sql(
+                "UPDATE settings SET value=? WHERE id='paused'", "1" if value else "0"
+            )
+
+    def overview(self):
+        projects = [
+            json.loads(r[0])
+            for r in self.sql("SELECT data FROM projects ORDER BY rowid DESC")
+        ]
+        items = []
+        for row in self.sql("SELECT data FROM episodes ORDER BY rowid DESC"):
+            ep = normalize(json.loads(row[0]))
+            ep["route"] = routing.status(self, ep["id"])
+            ep["goal"] = master.intent(ep["draft"])
+            ep["shotProgress"] = inspection.summary(ep)
+            ep.pop("inspections", None)
+            d = ep.pop("draft")
+            items.append(
+                ep
+                | dict(
+                    mode=d["mode"], source=bool(d["source"]), confirmed=d["confirmed"]
+                )
+            )
+        jobs = [
+            dict(r)
+            for r in self.sql(
+                f"""SELECT {PUBLIC_JOB} FROM jobs
+                WHERE state IN ('queued','running','stopping')
+                    OR rowid IN (SELECT rowid FROM jobs ORDER BY rowid DESC LIMIT 200)
+                    OR (state IN ('failed','interrupted')
+                        AND rowid IN (SELECT MAX(rowid) FROM jobs GROUP BY episode))
+                ORDER BY rowid DESC"""
+            )
+        ]
+        return dict(
+            projects=projects,
+            episodes=items,
+            jobs=jobs,
+            paused=self.paused(),
+            hold=self.hold(),
+            guard=self.guard,
+        )
+
+    def view(self, key):
+        ep = self.get(key)
+        versions = self.results(ep)
+        assets = [
+            json.loads(r[0])
+            for r in self.sql(
+                "SELECT data FROM assets WHERE episode=? ORDER BY rowid DESC", key
+            )
+        ]
+        jobs = [
+            dict(r)
+            for r in self.sql(
+                f"SELECT {PUBLIC_JOB} FROM jobs WHERE episode=? ORDER BY rowid DESC",
+                key,
+            )
+        ]
+        return dict(
+            **ep,
+            results=versions,
+            inspection=inspection.plan(ep, versions),
+            assets=assets,
+            jobs=jobs,
+            digest=master_digest(ep),
+            **dialogue.view(self, ep, versions),
+            route=routing.status(self, key),
+            planBasis=routing.basis(ep),
+            goal=master.intent(ep["draft"]),
+            deliveryBytes=master.cost(ep, versions),
+            packageDigest=(
+                fingerprint(handoff.manifest(versions["master"]))
+                if "master" in versions and ep["signatures"].get("release")
+                else None
+            ),
+        )

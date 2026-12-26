@@ -1,0 +1,19 @@
+ARG PYTHON_IMAGE=python:latest
+FROM ${PYTHON_IMAGE}
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1
+WORKDIR /studio/app
+COPY requirements.txt ./
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && mkdir -p /studio/work /studio/library /studio/outputs \
+    && chown 10001:10001 /studio/work
+ARG STUDIO_BUILD=local
+ARG PYTHON_IMAGE
+ENV STUDIO_BUILD=${STUDIO_BUILD}
+LABEL org.opencontainers.image.revision="${STUDIO_BUILD}" \
+      org.opencontainers.image.base.name="${PYTHON_IMAGE}"
+COPY studio.py ./
+COPY web/ ./web/
+USER 10001:10001
+EXPOSE 8776
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --start-interval=5s --retries=3 CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8776/readyz', timeout=3).close()"]
+ENTRYPOINT ["python","-B","studio.py","--bind","0.0.0.0","--outputs","/studio/outputs"]

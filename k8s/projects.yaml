@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: restoration-production
+  labels:
+    app.kubernetes.io/name: restoration-studio-projects
+spec:
+  accessModes: [ReadWriteOncePod]
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 1Ti
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: restoration-studio-projects
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: restoration-studio-projects
+  template:
+    metadata:
+      annotations:
+        restoration-studio.local/build: local
+        restoration-studio.local/role: projects
+      labels:
+        app.kubernetes.io/name: restoration-studio-projects
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: projects
+          image: restoration-studio-projects:latest
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: STUDIO_EXPECT_BUILD
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['restoration-studio.local/build']
+          ports:
+            - name: http
+              containerPort: 8777
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+              ephemeral-storage: 1Gi
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: production
+              mountPath: /studio/production
+            - name: scratch
+              mountPath: /tmp
+      volumes:
+        - name: production
+          persistentVolumeClaim:
+            claimName: restoration-production
+        - name: scratch
+          emptyDir:
+            medium: Memory
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: restoration-studio-projects
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: restoration-studio-projects
+  ports:
+    - name: http
+      port: 8777
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restoration-studio-projects-private
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: restoration-studio-projects
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []

@@ -1,0 +1,47 @@
+name: restoration-studio
+services:
+  studio:
+    image: restoration-studio:latest
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        STUDIO_BUILD: ${STUDIO_BUILD:-local}
+        PYTHON_IMAGE: ${STUDIO_BASE_IMAGE:-python:latest}
+    environment:
+      STUDIO_EXPECT_CATALOG: ${STUDIO_CATALOG_SHA256:-}
+      STUDIO_EXPECT_BUILD: ${STUDIO_BUILD:-local}
+      STUDIO_ALLOWED_HOSTS: ${STUDIO_ALLOWED_HOSTS:-}
+    user: "10001:10001"
+    read_only: true
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8776}:8776"
+    volumes:
+      - type: bind
+        source: ${STUDIO_LIBRARY:-../library}
+        target: /studio/library
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: reviews
+        target: /studio/work
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    stop_grace_period: 15s
+    mem_limit: 768m
+    cpus: 2.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+volumes:
+  reviews: {}

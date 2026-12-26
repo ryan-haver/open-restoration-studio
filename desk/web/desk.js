@@ -1,0 +1,460 @@
+import {
+  $,
+  el,
+  state,
+  h,
+  api,
+  action,
+  showError,
+  clearError,
+  toast,
+  link,
+  button,
+  form,
+  input,
+  submit,
+  next,
+  menu,
+  openDialog,
+  closeDialog,
+  modeOptions,
+  bytes,
+  active,
+  jobBox,
+  stages,
+} from './ui.js';
+import { home, project, activity, episode, projectForm, workerCheck } from './pages.js';
+
+import { initPicture, refreshPicture } from './picture.js';
+import { initLanguage, refreshLanguage } from './language.js';
+import { initVoice, refreshVoice } from './voice.js';
+import { initDelivery } from './delivery.js';
+import { initFlow, lead } from './flow.js';
+import { guide } from './guide.js';
+import { refreshSeries, initSeries } from './series.js';
+import { capturing } from './capture.js';
+let path = '',
+  token = 0,
+  ticker,
+  uploads;
+const busy = (b) => {
+  state.busy = b;
+  document.body.toggleAttribute('aria-busy', b);
+};
+function headers() {
+  const b = state.desk;
+  $('#signal').textContent = b.fault ? 'Worker stopped' : b.paused ? 'Queue paused' : 'Local workspace';
+  $('#storage').textContent = bytes(b.available) + ' available';
+  $('#jobs').textContent = b.jobs.filter(active).length || '';
+  for (const name of ['home', 'activity']) {
+    const a = $('#' + name);
+    if (name === (state.page === 'activity' ? 'activity' : 'home')) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  if (b.fault) showError(Error(b.fault));
+}
+function schedule() {
+  clearTimeout(ticker);
+  if (
+    !state.offline &&
+    (state.desk?.jobs.some(active) || state.desk?.backup.busy || state.pending || state.transient)
+  )
+    ticker = setTimeout(tick, 670);
+}
+async function tick() {
+  if (state.busy || menu().open || capturing()) {
+    schedule();
+    return;
+  }
+  const old = state.ep?.jobs.find(active),
+    serial = token;
+  try {
+    const data = await api('desk');
+    if (serial !== token) return;
+    if (state.busy || menu().open || capturing()) return schedule();
+    state.transient = false;
+    state.desk = data;
+    headers();
+    if (state.page === 'activity') $('#main').innerHTML = activity();
+    if (state.ep) {
+      const job = data.jobs.find((j) => j.episode === state.ep.id);
+      const now = data.episodes.find((x) => x.id === state.ep.id);
+      if (
+        (old && (!job || !active(job) || job.id !== old.id)) ||
+        (now &&
+          (now.rev !== state.ep.rev ||
+            now.route?.state !== state.ep.route?.state ||
+            now.route?.detail !== state.ep.route?.detail)) ||
+        (!old && job && active(job))
+      ) {
+        if ($('[data-edited]')) {
+          if (!state.pending) toast('The job changed. Save your draft before refreshing.');
+          state.pending = true;
+        } else {
+          await render();
+          return;
+        }
+      } else if (job && active(job) && $('#busy')) $('#busy').innerHTML = jobBox(job);
+    } else if (state.page === 'project') refreshSeries();
+    else if (state.page !== 'activity' && !data.jobs.some(active)) await render();
+  } catch (err) {
+    state.transient = true;
+    showError(err);
+  }
+  schedule();
+}
+async function render() {
+  const s = ++token;
+  clearTimeout(ticker);
+  clearError();
+  const loc = location.hash.slice(1).split('/');
+  const b = await api('desk');
+  if (s !== token) return;
+  const [page, id, panel] = loc;
+  state.desk = b;
+  state.page = page || 'home';
+  state.ep = null;
+  state.pending = false;
+  state.transient = false;
+  let markup;
+  if (page === 'episode') {
+    const episodeData = await api('episodes/' + id);
+    if (s !== token) return;
+    state.ep = episodeData;
+    markup = episode(panel);
+  } else if (page === 'project') markup = project(id);
+  else if (page === 'activity') markup = activity();
+  else markup = home();
+  headers();
+  $('#main').innerHTML = markup;
+  refreshPicture();
+  refreshLanguage();
+  refreshVoice();
+  document.title = (state.ep?.name || $('#main h1')?.textContent || 'Projects') + ' · Restoration Studio';
+  if (path !== location.hash) {
+    path = location.hash;
+    toast('');
+    $('#main').focus({ preventScroll: true });
+    scrollTo(0, 0);
+  }
+  document.body.dataset.ready = 'true';
+  if (state.ep) {
+    for (const f of el('#main form')) f.dataset.rev = state.ep.rev;
+  }
+  schedule();
+}
+function go(to) {
+  if (location.hash === to) return render();
+  location.hash = to;
+}
+async function wrap(fn) {
+  if (state.busy) return;
+  busy(true);
+  clearError();
+  toast('');
+  try {
+    await fn();
+  } catch (e) {
+    showError(e);
+  } finally {
+    busy(false);
+    schedule();
+  }
+}
+async function save(name, p, ep = state.ep) {
+  const { rev } = await action(name, p, ep);
+  return { ...ep, rev };
+}
+async function run(kind, e = state.ep) {
+  await action('queue', { kind }, e);
+  await render();
+}
+async function upload(fileData, role = 'source') {
+  if (!fileData) return;
+  const e = state.ep;
+  const status = $('#transfer');
+  status.innerHTML = `<div class="split">Copying ${h(fileData.name)}${button('Stop transfer', 'stopUpload', '', 'tight')}</div><progress max="100"></progress>`;
+  await new Promise((resolve, reject) => {
+    const req = new XMLHttpRequest();
+    uploads = req;
+    req.open(
+      'POST',
+      '/v1/episodes/' + e.id + '/upload?role=' + role + '&name=' + encodeURIComponent(fileData.name),
+    );
+    req.setRequestHeader('X-Desk-Key', state.desk.guard);
+    req.setRequestHeader('X-Episode-Revision', String(e.rev));
+    req.setRequestHeader('Content-Type', 'application/octet-stream');
+    req.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) status.querySelector('progress').value = (100 * ev.loaded) / ev.total;
+    };
+    req.onload = () => {
+      if (req.status === 201) resolve();
+      else {
+        let msg = 'The upload could not be saved.';
+        try {
+          msg = JSON.parse(req.responseText).error || msg;
+        } catch {}
+        reject(Error(msg));
+      }
+    };
+    req.onabort = () => reject(Error('Transfer stopped. Choose the original to retry.'));
+    req.onerror = () => reject(Error('Transfer failed. Check the local workspace.'));
+    req.send(fileData);
+  }).finally(() => {
+    uploads = null;
+    status.innerHTML = '';
+  });
+  await render();
+}
+function history() {
+  const e = state.ep;
+  const items = e.jobs
+    .filter((j) => j.state === 'done')
+    .map(
+      (j) =>
+        `<div class="split"><div><strong>${h(stages[j.kind])}</strong><p class="muted">${h(new Date(j.ended).toLocaleString())}</p></div>${button('Use a copy', 'fork', j.id, 'tight')}</div>`,
+    );
+  openDialog(
+    'Version history',
+    `<p>Start from an earlier verified version. Current results stay in history. Check dependent steps again.</p><div class="stack">${items.join('<hr>') || '<p>No versions yet.</p>'}</div>`,
+  );
+}
+const handlers = {
+  help: guide,
+  workerCheck,
+  practiceInfo: () => openDialog(
+    'Try a sample',
+    `<div class="stack">
+    <p>Practice in Manual mode with a six-second timing chart, three clicks and an English subtitle file. You control every step. No model or download is needed.</p>
+    <p>Studio keeps the sample in a separate project in this workspace. Opening it again resumes your work. Allow space for versions and a backup. Your other episodes stay unchanged.</p>
+    <div id="practiceStatus" role="status"></div>
+    ${button('Open practice project', 'practice', '', 'primary')}
+    </div>`,
+  ),
+  practice: async (_, btn) => {
+    const line = $('#practiceStatus');
+    line.textContent = 'Preparing the timing chart locally…';
+    btn.disabled = true;
+    try {
+      const item = await api('practice', { confirmed: true });
+      closeDialog(true);
+      const prior = state.desk.episodes.find((e) => e.id === item.id);
+      await go(next(item, prior ? lead(prior) : 'media'));
+    } finally {
+      line.textContent = '';
+      btn.disabled = false;
+    }
+  },
+  new: () => openDialog('New project', projectForm()),
+  episode: (id) =>
+    openDialog(
+      'Add episode',
+      form(
+        'episode',
+        `<input type="hidden" name="project" value="${h(id)}">` +
+          input('Episode or scene title', 'name', '', 'required maxlength="100" autofocus') +
+          submit('Add episode'),
+      ),
+    ),
+  dismiss: () => closeDialog(),
+  mode: () =>
+    openDialog(
+      'Operating mode',
+      form(
+        'mode',
+        modeOptions(state.ep.draft.mode) +
+          '<p class="muted">Switching stops automation and clears the active sample, picture, English and sound approvals. Manual also removes active AI assignments. Saved versions remain in History.</p>' +
+          submit('Set mode'),
+      ),
+    ),
+  history,
+  fork: async (id) => {
+    if (confirm('Start a revision using these saved settings and results?')) {
+      await save('fork', { id });
+      closeDialog(true);
+      await go(next(state.ep, ''));
+    }
+  },
+  pick: () => $('#pick').click(),
+  inbox: async () => {
+    const items = await api('inbox');
+    openDialog(
+      'Read-only inbox',
+      `<div class="stack"><p>No copy is made. Keep the original in place while working. Large files take time to verify.</p>${items.map((x) => button(x.name + ' · ' + bytes(x.size), 'chooseInbox', x.id)).join('') || '<p>Add files to the configured Inbox folder or use Choose file.</p>'}<div id="inbox-progress" role="status"></div></div>`,
+    );
+  },
+  chooseInbox: async (asset) => {
+    $('#inbox-progress').textContent = 'Checking source identity…';
+    await save('inbox', { asset });
+    closeDialog(true);
+    await render();
+  },
+  run: (kind) => run(kind),
+  acknowledge: async (id) => {
+    if (
+      !confirm(
+        'Did you verify that the interrupted worker and its children have stopped and the device is free?',
+      )
+    )
+      return;
+    await api('queue', { action: 'acknowledge', id, checked: true });
+    await render();
+  },
+  quit: async () => {
+    if (!confirm('Stop the production desk? Running work will need to be retried.')) return;
+    await api('quit', {});
+    state.offline = true;
+    closeDialog(true);
+    $('#main').textContent = 'Production desk stopped. Reopen Projects to continue.';
+  },
+};
+for (const command of ['cancel', 'retry', 'pause', 'resume'])
+  handlers[command] = async (id) => {
+    if (command === 'cancel' && !confirm('Stop this job and keep the previous verified version?')) return;
+    await api('queue', { action: command, id });
+    await render();
+  };
+const forms = {
+  new: async (p) => {
+    const project = await api('projects', p);
+    if (p.fromInbox) {
+      closeDialog(true);
+      location.hash = '#project/' + project.id;
+      return;
+    }
+    const e = await api('projects/' + project.id + '/episodes', { name: p.episode });
+    closeDialog(true);
+    await go(next(e, 'media'));
+  },
+  episode: async (p) => {
+    const e = await api('projects/' + p.project + '/episodes', p);
+    closeDialog(true);
+    await go(next(e, 'media'));
+  },
+  mode: async (p) => {
+    if (state.ep.draft.mode !== p.mode) await save('mode', p);
+    closeDialog(true);
+    await render();
+  },
+  selection: async (p) =>
+    run(
+      'probe',
+      await save('selection', {
+        title: Number(p.title || 1),
+        angle: Number(p.angle || 1),
+        audio: p.track ? Number(p.track) - 1 : Number(p.audio),
+      }),
+    ),
+  confirm: async (p) =>
+    run(
+      'conform',
+      await save('confirm', {
+        fields: p.fields,
+        order: p.order,
+        phase: p.phase !== '' ? Number(p.phase) : null,
+        confirmed: !!p.confirmed,
+        tail: !!p.tail,
+      }),
+    ),
+  approve: async (p) => {
+    await save('approve', {
+      name: p.name,
+      checked: !!p.checked,
+      digest: state.ep.digest,
+      playback: p.playback,
+      compared: !!p.compared,
+      rights: !!p.rights,
+      verification: state.ep.results.master.files['verification.json'].sha,
+    });
+    await render();
+    toast('Version approved. Keep the verification record with the master.');
+  },
+};
+const hooks = { handlers, forms, save, render, run, upload, wrap };
+initPicture(hooks);
+initLanguage(hooks);
+initVoice(hooks);
+initDelivery(hooks);
+initFlow(hooks);
+initSeries(hooks);
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const name = t.dataset.act;
+  if (name === 'stopUpload') {
+    uploads?.abort();
+    return;
+  }
+  if (capturing() && name !== 'stopLine') {
+    toast('Finish the recording first.');
+    return;
+  }
+  if (handlers[name]) wrap(() => handlers[name](t.dataset.id || '', t));
+});
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const handler = forms[f.dataset.form];
+  if (capturing()) {
+    toast('Finish the recording first.');
+    return;
+  }
+  if (handler)
+    wrap(async () => {
+      const p = Object.fromEntries(new FormData(f));
+      await handler(p, f, e.submitter);
+      delete f.dataset.edited;
+    });
+});
+document.addEventListener('input', (e) => {
+  // The shot editor distinguishes navigation, pending boxes and actual edits.
+  if (menu().contains(e.target) && !menu().querySelector('#boxmark') && e.target.name !== 'compareShot')
+    menu().dataset.dirty = 'yes';
+  const f = e.target.closest('main form');
+  if (f) f.dataset.edited = 'true';
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'pick') wrap(() => upload(e.target.files[0]));
+});
+menu().addEventListener('cancel', (e) => {
+  e.preventDefault();
+  if (!state.busy) closeDialog();
+});
+document.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  e.target.closest('#drop')?.classList.add('over');
+});
+document.addEventListener('dragleave', (e) => e.target.closest('#drop')?.classList.remove('over'));
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const area = e.target.closest('#drop');
+  if (area) {
+    area.classList.remove('over');
+    wrap(() => upload(e.dataTransfer.files[0]));
+  }
+});
+window.addEventListener('beforeunload', (e) => {
+  if (capturing() || uploads || menu().dataset.dirty || $('[data-edited]')) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+window.addEventListener('hashchange', () => {
+  if (capturing() || uploads) {
+    window.history.replaceState(null, '', path || '#home');
+    toast('Finish your transfer or recording first.');
+    return;
+  }
+  if (
+    location.hash !== path &&
+    (uploads || $('[data-edited]') || menu().dataset.dirty) &&
+    !confirm('Leave without saving your changes?')
+  ) {
+    window.history.replaceState(null, '', path || '#home');
+    return;
+  }
+  if (menu().open) menu().dispatchEvent(new Event('discard'));
+  closeDialog(true);
+  render().catch(showError);
+});
+render().catch(showError);

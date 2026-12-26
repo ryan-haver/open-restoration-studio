@@ -1,0 +1,95 @@
+/* Called only in the generated test library, with both Chromium fake-device flags. */
+'use strict';
+const assert = require('node:assert/strict'),
+  fs = require('node:fs'),
+  path = require('node:path'),
+  crypto = require('node:crypto');
+module.exports = async ({ p, base, root, events, sizes, click, show }) => {
+  const f = (key) => p.locator('[data-form=' + key + ']');
+  const link = (name) => p.getByRole('link', { name, exact: true }).click();
+  await link('Add voices');
+  await click('Cast performer');
+  assert.equal(await f('performer').locator('option[value=stock]').count(), 0);
+  await f('performer').locator('[name=credit]').fill('Generated tone');
+  await f('performer').locator('[name=permission]').fill('Generated in Chromium for isolated QA');
+  await f('performer').locator('[name=reviewer]').fill('Test session');
+  await f('performer').locator('[name=permitted]').check();
+  await click('Save performer');
+  await show('#startMic');
+  await sizes('voice');
+  await click('Recording sessions');
+  await p.getByText('1 without takes · 0 to audition').waitFor();
+  await sizes('session-sheet');
+  await click('Work on these lines');
+  await show('[data-act=allActors]');
+  await click('All characters');
+  await p.locator('[data-act=allActors]').waitFor({state:'detached'});
+  events.push('recording session sheet, performer permissions and character navigation');
+  await p.locator('#allowMic').check();
+  const upload = '**/upload?role=take**';
+  let aborted = 0;
+  await p.route(
+    upload,
+    (route) => {
+      aborted++;
+      return route.abort('failed');
+    },
+    { times: 1 },
+  );
+  await click('Record line');
+  await p.waitForFunction(() => /Recording/.test(document.querySelector('#voiceDuration').textContent));
+  await p.waitForFunction(
+    () => Number(document.querySelector('#voiceDuration').textContent.match(/[\d.]+/)?.[0]) >= 0.78,
+  );
+  await click('Stop & save');
+  await show('#recovery [data-act=recoverFile]');
+  await p.waitForFunction(
+    () => !document.body.hasAttribute('aria-busy') && !document.body.hasAttribute('data-recording'),
+  );
+  assert.equal(aborted, 1);
+  await p.reload();
+  await show('#recovery [data-act=recoverFile]');
+  const [d] = await Promise.all([p.waitForEvent('download'), click('Download WAV')]);
+  const name = path.join(root, 'recovered.wav');
+  await d.saveAs(name);
+  const wav = fs.readFileSync(name);
+  assert.equal(wav.readUInt32LE(24), 48000);
+  assert.equal(wav.readUInt16LE(34), 24);
+  assert.equal(wav.readUInt16LE(22), 1);
+  assert.ok(wav.length > 72044);
+  await click('Retry upload');
+  await show('[data-form=takeRequest]');
+  await p.locator('#recovery').waitFor({ state: 'hidden' });
+  const selected = await f('takeRequest').locator('[name=asset]').inputValue();
+  const original = await p.request.get(base + '/v1/original/' + selected);
+  assert.equal(original.status(), 200);
+  assert.equal(
+    crypto
+      .createHash('sha256')
+      .update(await original.body())
+      .digest('hex'),
+    crypto.createHash('sha256').update(wav).digest('hex'),
+  );
+  events.push(
+    'generated input, failed upload, browser reload, 48 kHz 24-bit WAV recovery, byte-identical original',
+  );
+  await f('takeRequest').locator('[name=session]').fill('Session one');
+  await click('Prepare recorded take');
+  await click('Align & select');
+  await click('Use detected onset');
+  await sizes('placement');
+  await click('Audition with picture');
+  await p.waitForFunction(() => document.querySelector('#alignVideo').currentTime > 0.12);
+  await click('Stop');
+  await f('selectTake').locator('[name=reviewer]').fill('Fixture engineer');
+  await f('selectTake').locator('[name=heard]').check();
+  await click('Select take');
+  await click('Open mix');
+  await click('Preview dialogue');
+  await show('[src$="/performance.mp4"]');
+  await sizes('dry');
+  await p.waitForFunction(() => document.querySelector('video')?.readyState >= 1);
+  assert.equal(await f('signMix').count(), 0);
+  assert.match(await p.locator('#main').textContent(), /Check cast permission/);
+  events.push('Manual studio take, alignment, audition, synchronized dry preview, release denied');
+};

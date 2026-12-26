@@ -1,0 +1,419 @@
+import { checklist, complete, initInspection } from './inspection.js';
+import {
+  $,
+  state,
+  h,
+  button,
+  link,
+  file,
+  edition,
+  next,
+  form,
+  input,
+  select,
+  submit,
+  check,
+  facts,
+  chip,
+  bytes,
+  clock,
+  openDialog,
+  closeDialog,
+  menu,
+  toast,
+} from './ui.js';
+const methods = {
+  scale: 'Conventional resize',
+  clean: 'Subtle line definition',
+  soft: 'Mild spatial cleanup',
+};
+const models = { anime6b: 'Anime6B · protected', animevideo: 'AnimeVideo · protected' };
+function options() {
+  const available = {};
+  if (state.ep.draft.mode !== 'manual')
+    for (const [k, name] of Object.entries(models))
+      if (state.desk.providers[k]?.available) available[k] = name;
+  return { ...methods, ...available };
+}
+const ranges = (e) =>
+  e.draft.ranges.length
+    ? e.draft.ranges
+    : [{ first: 0, end: e.results.conform.clock.frames, use: 'default', areas: [] }];
+const frame = (job, i) => '/v1/frames/' + job + '/' + i + '.png';
+const num = (label, name, value, max, min = 0) =>
+  input(label, name, value, `type="number" min="${min}" max="${max}" required`);
+export function sourceOptions(r) {
+  const choices = {
+    progressive: 'Progressive source',
+    paired: 'Reviewed paired fields',
+    bob: 'Bob · one frame per field',
+    single: 'Deinterlace at source rate',
+    telecine: 'Reviewed 3∶2 film cycle',
+  };
+  if (r.interlaced) {
+    delete choices.progressive;
+  }
+  const preview = r.fieldPreview
+    ? `<details><summary>Compare field order</summary><p>Top first on the left. Bottom first on the right. Check for backward motion or combing on pans. Review mixed material separately.</p><video controls muted preload="none" src="${file('probe', 'fields.mp4')}" aria-label="Field order comparison"></video></details>`
+    : '';
+  return (
+    preview +
+    select(
+      'Field treatment',
+      'fields',
+      r.interlaced ? { '': 'Choose after review', ...choices } : choices,
+      r.interlaced ? '' : 'progressive',
+    ) +
+    `<div id="field-order" hidden>${select('Field order', 'order', { '': 'Check a moving shot', tff: 'Top field first', bff: 'Bottom field first' }, '')}</div>
+ <div id="cycle" hidden>${select('Repeated frame in each five', 'phase', { '': 'Verify the repeated position', 0: 'First', 1: 'Second', 2: 'Third', 3: 'Fourth', 4: 'Fifth' }, '')}<small>Only for a continuous reviewed cadence. Stop at mixed cycles.</small></div>`
+  );
+}
+export function clockMore(c) {
+  return `<details><summary>Frame and sample map</summary>${facts({ Method: c.fieldDecision, 'Source frames': c.source.frames, 'Reference rate': c.clock.fps.join('/'), 'Audio treatment': c.audioMethod, 'Tail change': (c.audioDeltaSamples > 0 ? '+' : '') + c.audioDeltaSamples + ' samples', 'Audio lead': c.clock.audioStart.join('/') + ' s', Timebase: c.clock.timebase.join('/') })}<div class="actions">${link('Source ticks', file('conform', 'source.pts'), '', true)}${link('Reference ticks', file('conform', 'reference.pts'), '', true)}</div></details>`;
+}
+function sampleForm(e) {
+  const d = e.draft,
+    c = e.results.conform.clock,
+    opts = options();
+  const missing = Object.keys(d.models).some(
+    (k) => d.models[k] !== state.desk.providers[k]?.identity || !state.desk.providers[k]?.available,
+  );
+  const known = { ...opts, archive: 'Copy reference · FFV1' };
+  if (!known[d.treatment]) known[d.treatment] = models[d.treatment] + ' (unavailable)';
+  const help = missing
+    ? 'A chosen provider is missing or changed. Verify it or change your selection.'
+    : d.mode === 'manual'
+      ? 'All processing is local and model-free.'
+      : Object.keys(opts).length > 3
+        ? 'New detail is blended with a conventional resize. Inspect faces at full resolution.'
+        : 'No local picture models configured. Conventional options are available.';
+  return form(
+    'recipe',
+    select('Treatment', 'treatment', known, d.treatment) +
+      select(
+        'Active height',
+        'size',
+        {
+          0: 'Source height',
+          480: '480p',
+          576: '576p',
+          720: '720p',
+          1080: '1080p',
+          1440: '1440p',
+          2160: '2160p',
+        },
+        d.size,
+      ) +
+      `<small>${help}</small><div id="influence" ${d.treatment in models || d.ranges.some((r) => r.use in models) ? '' : 'hidden'}>${num('Model contribution (%)', 'strength', d.strength, 75, 10)}<small>Protected regions always use the conventional image.</small></div>
+ <div class="grid keep">${num('Start frame', 'sampleStart', d.sampleStart, c.frames - 1)}${num('Seconds', 'sampleLength', d.sampleLength, 45, 5)}</div>
+ <small id="estimate"></small>` +
+      (e.draft.mode === 'automated'
+        ? '<button type="submit" value="saveOnly">Save picture settings</button>'
+        : '') +
+      submit(
+        e.versions.sample ? 'Create another sample' : 'Create sample',
+        e.versions.sample ? '' : 'primary',
+      ),
+  );
+}
+function decision(e, kind) {
+  const stage = kind === 'sample' ? 'sample' : 'picture',
+    signed = e.signatures[stage];
+  if (signed)
+    return `<p>${chip('Approved')} ${h(signed.name)} · ${h(new Date(signed.when).toLocaleDateString())}</p>`;
+  return form(
+    'signPicture',
+    `<input type="hidden" name="stage" value="${stage}">` +
+      (complete(e) ? '<fieldset>' : '<fieldset disabled>') +
+      input('Reviewed by', 'name', '', 'maxlength="64" required') +
+      input('Overall inspection notes', 'note', '', 'maxlength="400"') +
+      check(
+        kind === 'sample'
+          ? 'I checked this sample and the selected recipe.'
+          : 'I checked the full render, cuts, action and small features.',
+        'checked',
+        false,
+        true,
+      ) +
+      '<button type="submit" class="primary" ' + (complete(e) ? '' : 'disabled') + '>' +
+      (kind === 'sample' ? 'Approve sample' : 'Approve picture') + '</button></fieldset>',
+  );
+}
+function assessment(e, kind) {
+  const r = e.results[kind];
+  return `<section class="panel stack"><div class="split"><h2>${kind === 'render' ? 'Full render' : 'Sample review'}</h2>${chip(r.size.join(' × '), 'neutral')}</div>
+ <div class="actions">${link('Compare pictures', edition(kind), '', true)}${button('Inspect at 100%', 'inspect', r.range[0])}</div>
+ <p>Frames ${r.range[0]}–${r.range[1] - 1} · ${r.clock.fps.join('/')} fps · ${r.processed} new, ${r.reused} reused</p>
+ ${checklist(e)}
+ ${decision(e, kind)}
+ ${kind === 'sample' && e.signatures.sample ? button('Render picture', 'run', 'render', 'primary') : kind === 'render' && e.signatures.picture ? (e.goal === 'picture' ? link('Continue to delivery', next(e, 'delivery'), 'primary') : link('Continue to English', next(e, 'english'), 'primary')) : ''}
+ <div class="actions">${link('Picture record', file(kind, 'picture.json'), 'plain tight', true)}</div></section>`;
+}
+export function picture(e) {
+  const c = e.results.conform;
+  if (!c) return `<div class="panel">${link('Set the source clock first', next(e, 'media'))}</div>`;
+  const kind = e.versions.render ? 'render' : e.versions.sample ? 'sample' : null;
+  const rows = ranges(e),
+    protect = rows.reduce((n, r) => n + r.areas.length, 0);
+  return `<div class="cols"><div class="stack">
+ ${kind ? assessment(e, kind) : `<section class="panel stack"><h2>Source picture</h2><video controls preload="metadata" src="${file('probe', 'sample.mp4')}" aria-label="Original sample"></video><p>Start with an important face or action. Compare a short section before rendering the episode.</p></section>`}
+ <section class="panel stack"><div class="split"><h2>Shots &amp; detail</h2>${button('Edit shots', 'shots')}</div><p>${e.draft.ranges.length ? rows.length + ' saved ' + (rows.length === 1 ? 'shot' : 'shots') : 'No cuts saved'} · ${protect} protected ${protect === 1 ? 'region' : 'regions'} · ${c.suggested.length} suggested ${c.suggested.length === 1 ? 'cut' : 'cuts'}</p>
+ <details><summary>Use a corrected shot</summary><p>Import one full progressive shot with matching aspect, cadence and duration. Audio always comes from the original. Keep a note of who approved the drawing.</p>
+ ${e.draft.mode !== 'manual' ? '<p>For a creative redraw, use the separate local lab with reviewed references and structural guides. Bring back a checked result here. This step never starts the lab.</p>' : ''}
+ <label>Correction file<input type="file" id="correction" accept=".mp4,.mkv,.mov,.avi,.webm"></label><div id="transfer" role="status"></div><small>${e.assets.filter((x) => x.role === 'correction').length} uploaded. Assign a correction in Edit shots.</small></details></section>
+ </div><div class="panel stack"><h2>Picture settings</h2>${sampleForm(e)}</div></div>`;
+}
+function estimate() {
+  const form = $('[data-form=recipe]');
+  if (!form) return;
+  const { clock: c, localSize } = state.ep.results.conform;
+  const height = Number(form.elements.size.value) || localSize[1],
+    width = Math.round((height * c.aspect[0]) / c.aspect[1] / 2) * 2;
+  const n = Math.min(c.frames, Math.round((Number(form.elements.sampleLength.value) * c.fps[0]) / c.fps[1]));
+  const start = Math.max(0, Math.min(c.frames - n, Number(form.elements.sampleStart.value)));
+  $('#estimate').textContent =
+    `Frames ${start}–${start + n - 1} · ${width} × ${height} active · ${bytes((0.95 * width * height + 18000) * c.frames + 144 * 1048576)} estimated workspace for full render.`;
+  $('#influence').hidden = !(
+    form.elements.treatment.value in models || state.ep.draft.ranges.some((r) => r.use in models)
+  );
+}
+let draft,
+  initialShots,
+  idx = 0,
+  pos = 0;
+const shot = () => draft[idx];
+// Keep an uncommitted box distinct from a saved region. Every action that
+// would redraw the editor stays unavailable until the operator decides.
+function edited() {
+  const dialog = menu();
+  const pending = dialog.querySelector('[data-form=region]').hasAttribute('data-pending');
+  const changed = JSON.stringify(draft) !== initialShots;
+  if (pending || changed) dialog.dataset.dirty = 'yes';
+  else delete dialog.dataset.dirty;
+  const save = dialog.querySelector('[data-act=saveShots]');
+  save.disabled = !changed || pending;
+  save.hidden = pending;
+  dialog.querySelector('[data-form=region] button').hidden = pending;
+  dialog.querySelector('#pendingBox').hidden = !pending;
+  for (const node of dialog.querySelectorAll(
+    '[data-act=detect],[data-act=oneShot],[name=currentShot],[data-act=stepFrame],[data-act=joinShot],[data-act=splitShot],[data-act=unprotect],[data-form=jumpFrame] input,[data-form=jumpFrame] button',
+  ))
+    node.disabled = pending;
+}
+function proposeBox() {
+  const form = $('[data-form=region]');
+  const rect = $('#rubber');
+  for (const [s, k] of Object.entries({ x: 'x', y: 'y', width: 'w', height: 'h' }))
+    rect.setAttribute(s, Math.max(0, Number(form.elements[k].value) || 0));
+  if (!form.hasAttribute('data-pending')) {
+    form.setAttribute('data-pending', '');
+    edited();
+  }
+}
+function editor(at, initial = false, useSuggestions = false) {
+  const e = state.ep,
+    c = e.results.conform,
+    ext = e.assets.filter((x) => x.role === 'correction');
+  if (initial) {
+    draft = structuredClone(ranges(e));
+    initialShots = JSON.stringify(draft);
+    if (useSuggestions && !e.draft.ranges.length && c.suggested.length) {
+      const edges = [0, ...c.suggested, c.clock.frames];
+      draft = edges.slice(1).map((end, i) => ({ first: edges[i], end, use: 'default', areas: [] }));
+    }
+  }
+  pos = Math.min(c.clock.frames - 1, Math.max(0, Math.trunc(Number(at) || 0)));
+  idx = draft.findIndex((r) => r.first <= pos && r.end > pos);
+  const item = shot(),
+    [w, h0] = c.localSize;
+  const methods = { default: 'Use picture settings', ...options() };
+  if (ext.length) {
+    methods.artist = 'Artist correction';
+    if (e.draft.mode !== 'manual') methods.lab = 'Reviewed lab redraw';
+  }
+  if (!(item.use in methods)) methods[item.use] = 'Unavailable · choose again';
+  const corrections = Object.fromEntries(ext.map((a) => [a.id, a.name]));
+  const tags = item.areas
+    .map(
+      (z, i) =>
+        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h}</small>${button('Remove', 'unprotect', i, 'tight')}</div>`,
+    )
+    .join('');
+  const areas = item.areas
+    .map((z) => `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}"/>`)
+    .join('');
+  const summary = Object.fromEntries(
+    draft.map((r, i) => [i, 'Shot ' + (i + 1) + ' · ' + r.first + '–' + (r.end - 1)]),
+  );
+  openDialog(
+    'Edit shots',
+    `<div class="cols"><div class="stack">
+ <div class="actions">${button('Use suggested cuts (' + c.suggested.length + ')', 'detect')}${button('One shot', 'oneShot')}</div>
+ ${c.truncated ? '<p>The suggestion list reached its limit. Review the remaining footage manually.</p>' : ''}
+ ${select('Shot list', 'currentShot', summary, idx)}
+ <div class="artboard"><img alt="Reference frame" draggable="false" src="${frame(e.versions.conform, pos)}"><svg id="boxmark" viewBox="0 0 ${w} ${h0}" preserveAspectRatio="none">${areas}<rect id="rubber" width="0" height="0"/></svg></div>
+ <div class="actions">${button('−1 frame', 'stepFrame', -1)}${button('+1 frame', 'stepFrame', 1)}${button('Split here', 'splitShot')}${idx < draft.length - 1 ? button('Merge next', 'joinShot') : ''}</div>
+ ${form('jumpFrame', num('Go to frame', 'at', pos, c.clock.frames - 1) + submit('Show frame', ''))}
+ </div><div class="stack">
+ ${select('Shot treatment', 'use', methods, item.use)}
+ <div id="fixShot" class="stack" ${['artist', 'lab'].includes(item.use) ? '' : 'hidden'}>${select('Correction', 'replacement', { '': 'Choose a checked file', ...corrections }, item.replacement)}${input('Provenance and review', 'provenance', item.provenance || '', 'maxlength="180"')}${check('I checked this full shot and its drawing references.', 'verified', !!item.checked)}</div>
+ <div><h3>Keep original detail</h3><p>Drag over a face or lettering, or enter source pixel coordinates. Protect the entire motion path for this shot.</p></div>
+ ${form('region', `<div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', 'Face', 'maxlength="64" required') + submit('Protect region', ''), 'id="boxForm"')}
+ ${tags}
+ </div></div><div class="dialog-foot">
+ <div class="actions" id="pendingBox" hidden><small role="status">Finish the box before leaving this shot.</small>
+ ${button('Clear box', 'clearBox', '', 'tight')}<button type="submit" form="boxForm" class="primary">Protect region</button></div>
+ ${button('Save shot decisions', 'saveShots', '', 'primary')}</div>`,
+    'wide',
+  );
+  const svg = $('#boxmark'),
+    f = $('[data-form=region]').elements;
+  edited();
+  let start;
+  function point(ev) {
+    const b = svg.getBoundingClientRect();
+    return [
+      Math.max(0, Math.min(w - 1, Math.round((w * (ev.clientX - b.left)) / b.width))),
+      Math.max(0, Math.min(h0 - 1, Math.round((h0 * (ev.clientY - b.top)) / b.height))),
+    ];
+  }
+  svg.onpointerdown = (ev) => {
+    if (!svg.previousElementSibling.naturalWidth || !ev.isPrimary || ev.button !== 0) return;
+    start = point(ev);
+    svg.setPointerCapture(ev.pointerId);
+  };
+  svg.onpointerup = svg.onpointercancel = () => {
+    start = undefined;
+  };
+  svg.onpointermove = (ev) => {
+    if (!start) return;
+    const [x, y] = point(ev);
+    f.x.value = Math.min(x, start[0]);
+    f.y.value = Math.min(y, start[1]);
+    f.w.value = 1 + Math.abs(start[0] - x);
+    f.h.value = 1 + Math.abs(start[1] - y);
+    proposeBox();
+  };
+}
+function rebuild(cuts) {
+  if (
+    (menu().dataset.dirty || state.ep.draft.ranges.length) &&
+    !confirm('Replace all cuts, overrides and protected regions in this draft?')
+  )
+    return;
+  const starts = [0, ...cuts],
+    end = state.ep.results.conform.clock.frames;
+  draft = starts.map((v, i) => ({ first: v, end: starts[i + 1] ?? end, use: 'default', areas: [] }));
+  editor(pos);
+}
+export function initPicture({ handlers, forms, render, save, run, upload, wrap }) {
+  initInspection({ handlers, forms, render, save });
+  Object.assign(handlers, {
+    detect: () => rebuild(state.ep.results.conform.suggested),
+    oneShot: () => rebuild([]),
+    shots: (i) => editor(Number(i), true),
+    editFromReview: (i) => editor(Number(i), true, true),
+    clearBox: () => editor(pos),
+    splitShot: () => {
+      const s = shot();
+      if (pos <= s.first) throw Error('Choose a frame inside this shot.');
+      if (['lab', 'artist'].includes(s.use)) throw Error('Remove the correction before splitting its range.');
+      if (draft.length >= 2000) throw Error('A cut list can hold at most 2,000 shots.');
+      draft.splice(idx + 1, 0, { ...structuredClone(s), first: pos });
+      s.end = pos;
+      editor(pos);
+    },
+    joinShot: () => {
+      if (
+        !confirm('Merge using this shot’s treatment and regions? The next shot’s settings will be removed.')
+      )
+        return;
+      if (['lab', 'artist'].includes(shot().use))
+        throw Error('Remove the correction before changing its range.');
+      shot().end = draft[idx + 1].end;
+      draft.splice(idx + 1, 1);
+      editor(pos);
+    },
+    unprotect: (i) => {
+      shot().areas.splice(Number(i), 1);
+      editor(pos);
+    },
+    stepFrame: (i) => editor(pos + Number(i)),
+    saveShots: async () => {
+      if ($('[data-form=region][data-pending]') || JSON.stringify(draft) === initialShots) return;
+      if (
+        state.ep.versions.sample &&
+        !confirm('Save a new shot version and review another sample? Earlier versions stay in History.')
+      )
+        return;
+      await save('shots', { ranges: draft });
+      closeDialog(true);
+      await render();
+      toast('Shot decisions saved. Create a sample to check them.');
+    },
+  });
+  Object.assign(forms, {
+    recipe: async (p, f, submitter) => {
+      const updated = await save('recipe', {
+        treatment: p.treatment,
+        size: Number(p.size),
+        strength: Number(p.strength),
+        sampleStart: Number(p.sampleStart),
+        sampleLength: Number(p.sampleLength),
+      });
+      if (submitter?.value === 'saveOnly') {
+        await render();
+        toast('Settings saved. Review automation to continue.');
+      } else await run('sample', updated);
+    },
+    signPicture: async (p) => {
+      const kind = p.stage === 'sample' ? 'sample' : 'render';
+      await save('signPicture', { ...p, checked: !!p.checked, job: state.ep.versions[kind] });
+      await render();
+    },
+    jumpFrame: (p) => editor(p.at),
+    region: (p) => {
+      const r = { label: p.area, x: Number(p.x), y: Number(p.y), w: Number(p.w), h: Number(p.h) };
+      const [w, h] = state.ep.results.conform.localSize;
+      if (r.x + r.w > w || r.y + r.h > h || shot().areas.length >= 16)
+        throw Error('Use up to 16 regions inside this source frame.');
+      shot().areas.push(r);
+      editor(pos);
+    },
+  });
+  document.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (t.closest('[data-form=recipe]')) estimate();
+    if (t.name === 'fields') {
+      $('#field-order').hidden = !['bob', 'single', 'telecine'].includes(t.value);
+      $('#cycle').hidden = t.value !== 'telecine';
+    }
+    if (!draft || !t.closest('dialog.wide') || !$('#boxmark')) return;
+    if (t.closest('[data-form=region]')) proposeBox();
+    if (t.name === 'currentShot') editor(draft[Number(t.value)].first);
+    if (t.name === 'use') {
+      shot().use = t.value;
+      $('#fixShot').hidden = !['lab', 'artist'].includes(t.value);
+      shot().checked = false;
+      $('[name=verified]').checked = false;
+      edited();
+    }
+    if (['replacement', 'provenance', 'verified'].includes(t.name)) {
+      if (t.name === 'verified') shot().checked = t.checked;
+      else {
+        shot()[t.name] = t.value;
+        if (t.name === 'replacement') {
+          shot().checked = false;
+          $('[name=verified]').checked = false;
+        }
+      }
+      edited();
+    }
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'correction') wrap(() => upload(e.target.files[0], 'correction'));
+  });
+}
+export function refreshPicture() {
+  estimate();
+}

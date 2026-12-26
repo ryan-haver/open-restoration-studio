@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!requirements.txt
+!studio.py
+!web/
+!web/*.css
+!web/*.svg
+!web/*.html
+!web/*.js
