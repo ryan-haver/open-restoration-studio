@@ -20,6 +20,8 @@ python -B tests/acceptance.py --output ../review-checks --browsers chrome
 
 Review the check receipt and logs privately. Verify sync and rendering in motion for changes to picture, sound or timing.
 
+The [qualification workflow](docs/qualification.md) also runs extended checks on generated media and isolated service images. Keep the hash locks in sync with dependency pins.
+
 ## Before sending a pull request
 
 Use small synthetic fixtures. Keep real projects, uploaded files, model weights, transcripts, credentials, operator details, private paths, logs and screenshots out of Git. Inspect every staged path and diff. Run a redacted secret scan such as `gitleaks git --staged --redact .`. Report sensitive issues through [private reporting](SECURITY.md).

@@ -59,6 +59,8 @@ jobs:
             python -B "tests/${case}_cases.py" --out "$RUNNER_TEMP/$case"
             test -s "$RUNNER_TEMP/$case/passed.json"
           done
+          python -B tests/team_recovery.py --report "$RUNNER_TEMP/evidence/team-report.json"
+          python -B tests/long_program.py --report "$RUNNER_TEMP/evidence/duration.json"
           echo "$GITHUB_SHA" > "$RUNNER_TEMP/evidence/media.commit"
       - name: Build, inventory and verify the exact candidate images
         if: matrix.group == 'images'
@@ -99,6 +101,8 @@ jobs:
           test "$(cat media.commit)" = "$GITHUB_SHA"
           jq -e '.projects.coldRestore and .studio.recreated' containers.json
           jq -e '.projects.templateRollback and .studio.templateRollback' cluster.json
+          jq -e '.approvedByPeer and .sameMaster and .recallMatched' team-report.json
+          jq -e '.frames==37500 and .anchors==150 and .mismatchedBins==0 and .cueTimingErrorMs==0' duration.json
           sha256sum *.json media.commit > ../subjects.txt
           for role in studio projects; do
             jq -e --arg sha "$GITHUB_SHA" --arg role "$role" '.commit==$sha and .role==$role and (.digest | test("^sha256:[a-f0-9]{64}$"))' "$role.json"
@@ -113,5 +117,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for path in proof/*.json proof/media.commit; do
-            gh attestation verify "$path" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/qualification.yml"
+            for wait in 0 5 15; do
+              sleep "$wait"
+              if gh attestation verify "$path" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/qualification.yml"; then
+                break
+              fi
+              if [ "$wait" = 15 ]; then exit 1; fi
+            done
           done

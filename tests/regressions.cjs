@@ -751,12 +751,23 @@ async function network(route) {
               seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
               return seed / 4294967296;
             };
+            async function settled() {
+              // Pause can initiate its own seek to the center of the displayed
+              // frame. Do not let that event satisfy the next random seek.
+              const limit = performance.now() + 4500;
+              do {
+                await new Promise((done) => requestAnimationFrame(done));
+                if (!video.seeking && video.readyState >= 2) return;
+              } while (performance.now() < limit);
+              throw Error('Video never reached a decoded, stationary frame');
+            }
+            await settled();
             for (let k = 0; k < 100; k++) {
               const f = 3 + Math.floor(rand() * (item.stop - 14));
               const seek = event('seeked');
               video.currentTime = item.pts / 1000 + (f + 0.3) / rate;
               await seek;
-              await snooze(8);
+              await settled();
               steps.push({ ...snapshot(), target: f });
               const on = event('playing');
               play.click();
@@ -766,7 +777,7 @@ async function network(route) {
               const off = event('pause');
               play.click();
               await off;
-              await snooze(25);
+              await settled();
               pauses.push(snapshot());
             }
             function detail(rows, isSeek = false) {
@@ -788,7 +799,7 @@ async function network(route) {
             };
           }, clip[id]);
           const d = audit[id];
-          console.log(id, d.afterSeek.errors, d.playing.errors, d.pause.errors, d.pause.first.slice(0, 2));
+          console.log(id, d.afterSeek.errors, d.playing.errors, d.pause.errors, d.afterSeek.first, d.playing.first, d.pause.first);
           assert.equal(d.afterSeek.errors + d.playing.errors + d.pause.errors, 0);
         }
         break;

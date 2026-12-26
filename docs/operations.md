@@ -4,6 +4,8 @@
 
 Run commands from the checkout with the application virtual environment active. Run `python -B -m desk.features` to inspect local capabilities. Check the installed FFmpeg build for the codecs, filters and DVD support needed for the source. Keep originals read-only and preserve a separate verified copy.
 
+See [worker alerts, audit and recall](operations-alerts.md) for supervised operation and [qualification](qualification.md) for testing a candidate.
+
 ## Private workspace
 
 | Path relative to checkout | Use |
@@ -60,7 +62,7 @@ Keep the reported SHA-256 in a separate trusted location. Use `python -B tools/w
 
 ## Containers
 
-Use Compose for a separate manual workspace on a trusted host. Stop any desktop instance on the same port first. Pin a tested Debian-based Python base image by digest with `STUDIO_BASE_IMAGE` for reproducible deployments.
+Use Compose for a separate manual workspace on a trusted host. Stop any desktop instance on the same port first. The default Linux amd64 builds use a digest-pinned Python 3.12 base and hashed wheels. Qualify any change to `STUDIO_BASE_IMAGE` separately. System packages may change between builds, so retain the exact tested image and inventory.
 
 ```sh
 docker compose -f compose.projects.yaml --profile production config

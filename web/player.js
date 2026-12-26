@@ -486,6 +486,15 @@ export class Player {
       this.showFrame(frameOf(this.item, ms), true);
       this.layout();
       this.inspect();
+      // The decoder can present the sought frame on the next paint. Never
+      // let that repaint overwrite a newer seek, playback or a lossless plate.
+      if (v.paused) {
+        const generation = this.plateSeq;
+        requestAnimationFrame(() => {
+          if (generation === this.plateSeq && v.paused && !v.seeking && !this.exact && this.ready)
+            this.paint();
+        });
+      }
       this.sound?.sync(true);
     });
     listen('playing', () => {

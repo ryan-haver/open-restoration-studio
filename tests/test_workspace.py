@@ -1,5 +1,6 @@
 """Workspace policy, operations and resumable audio with real loopback services."""
 
+import hashlib
 import json
 import os
 import secrets
@@ -15,7 +16,7 @@ from test_studio import fixture
 import review_audio
 import studio_access
 from desk import backup
-from desk.core import code
+from desk.core import code, now
 from desk.http import STORE, board
 from studio import Ledger, Project, application, snapshot
 
@@ -199,7 +200,9 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
         st = self.store
         person = studio_access.CURRENT.set({"role": "editor", "id": "writer"})
         try:
-            p = st.project(dict(name="Private name", language="English", mode="manual"))
+            p = st.project(
+                {"name": "Private name", "language": "English", "mode": "manual"}
+            )
             e = st.episode(p["id"], {"name": "Private cut"})
             with st.db:
                 e["signatures"]["release"] = {"file": "a" * 64}
@@ -352,3 +355,57 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
             review_audio.process(*args, "write", part, key, i)
         self.assertRaises(ValueError, review_audio.process, *args, "finish", info)
         self.assertEqual(review_audio.process(*args, "list"), [])
+
+    async def test_embedded_audio_round_trip(self):
+        jid = code()
+        folder = self.root / "editions" / jid
+        fixture(folder)
+        (folder / "review.mp4").write_bytes((folder / "example.mp4").read_bytes())
+        meta = folder / "catalog.json"
+        meta.write_text(meta.read_text().replace("example.mp4", "review.mp4"))
+        self.proj = Project(folder, {}, verify=True)
+        res = {
+            "files": {
+                f: {"sha": hashlib.sha256((folder / f).read_bytes()).hexdigest()}
+                for f in ("catalog.json", "review.mp4")
+            }
+        }
+        self.store.sql(
+            "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) VALUES(?,?,1,'review','done',?,'sample','{}',?)",
+            jid,
+            code(),
+            now(),
+            json.dumps(res),
+        )
+        c = self.client
+        h = self.headers("critic")
+        h.pop("X-Desk-Key")
+        url = "/review/" + jid + "/api/"
+        cat = await (await c.get(url + "catalog", headers=h)).json()
+        assert cat["savePermission"] and cat["team"]["id"] == "critic"
+        path = url + "audio/E001"
+        parts, meta = self.bundle()
+
+        async def send(verb):
+            resp = await c.post(path, json=dict(meta, op=verb), headers=h)
+            self.assertEqual(resp.status, 200, await resp.text())
+            return await resp.json()
+
+        start = await send("start")
+        stem = path + "/" + start["id"] + "/"
+        for i, p in enumerate(parts):
+            resp = await c.post(stem + str(i), data=p, headers=h)
+            self.assertEqual(resp.status, 200, await resp.text())
+        self.assertEqual((await send("finish"))["tracks"], 1)
+        reader = self.headers("reader")
+        self.assertEqual(
+            (await c.post(path, json=dict(meta, op="start"), headers=reader)).status,
+            403,
+        )
+        self.assertEqual(
+            (await (await c.get(path, headers=reader)).json())[0]["author"], "critic"
+        )
+        for i, p in enumerate(parts):
+            self.assertEqual(
+                await (await c.get(stem + str(i), headers=reader)).read(), p
+            )

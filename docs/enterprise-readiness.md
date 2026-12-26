@@ -6,6 +6,8 @@ The assessment covers the public application at `04cdb4a` and two additional syn
 
 **After this baseline** — The [rollout guide](studio-rollout.md) tracks implemented recording recovery, gateway roles, operational gauges, digest rendering and the combined qualification command. The gaps below describe the original release and the remaining site acceptance work.
 
+See [qualification](qualification.md) for current automated checks, limits and the joint commissioning plan. See [alert response](operations-alerts.md) for operational duties.
+
 ## What has actually been exercised
 
 | Evidence | Result | Remaining boundary |
@@ -16,7 +18,7 @@ The assessment covers the public application at `04cdb4a` and two additional syn
 | New [Projects restore regression](../tests/test_snapshot_cli.py) | Created and verified a ZIP, made the source workspace unavailable, refused a wrong digest and a reused destination, and reopened the recovered project. Both asset hashes, 288,000 samples, 150 frames, cuts and cue boundaries matched. | Same host, small unsigned project. No recovery-time commitment, approved production master, off-site failure or external provider recovery. |
 | [Deployment checks](../tests/check_deployments.py) | Three Compose configurations and the Kubernetes manifests including the inbox variant passed configuration and schema checks against 1.34. | No live image build, readiness, volume, node loss, ingress, GPU or rollback evidence for this release. |
 
-## Release sequence
+## Release sequence from the original assessment
 
 ### 1. Make one installation reproducible and recoverable
 
