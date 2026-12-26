@@ -1,0 +1,55 @@
+"""Check release preflight and receipt behavior without launching nested suites."""
+
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+with patch.object(sys, "path", [str(Path(__file__).resolve().parent), *sys.path]):
+    import check_checkout as runner
+
+
+class CheckoutGate(unittest.TestCase):
+    def check_run(self, before, after, require_clean=True):
+        with TemporaryDirectory() as d:
+            out = Path(d) / "receipt"
+            args = ["check_checkout.py", "--out", str(out)]
+            if require_clean:
+                args.append("--require-clean")
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(runner, "source", side_effect=[before, after]),
+                patch.object(runner, "checks", return_value=[("unit", [], False)]),
+                patch.object(runner, "exercise", return_value={"test": "unit"}) as run,
+                redirect_stderr(io.StringIO()),
+            ):
+                code = runner.main()
+            receipt = json.loads((out / "checkout.json").read_bytes())
+            self.assertEqual(receipt["source"], before)
+            self.assertIs(receipt["requireClean"], require_clean)
+            self.assertIs(receipt["passed"], code == 0)
+            return code, run.call_count
+
+    def test_unversioned_or_dirty_release_never_starts(self):
+        for source in [
+            {"commit": None, "clean": None},
+            {"commit": "a" * 40, "clean": False},
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(self.check_run(source, source), (1, 0))
+
+    def test_changed_commit_or_new_edits_fail_after_execution(self):
+        clean = {"commit": "a" * 40, "clean": True}
+        for current in [dict(clean, clean=False), dict(clean, commit="b" * 40)]:
+            with self.subTest(current=current):
+                self.assertEqual(self.check_run(clean, current), (1, 1))
+
+    def test_clean_release_and_local_development(self):
+        clean = {"commit": "a" * 40, "clean": True}
+        dirty = dict(clean, clean=False)
+        self.assertEqual(self.check_run(clean, clean), (0, 1))
+        self.assertEqual(self.check_run(dirty, dirty, require_clean=False), (0, 1))

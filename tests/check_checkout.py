@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 APP = Path(__file__).resolve().parents[1]
 
@@ -132,6 +132,11 @@ def main():
         action="store_true",
         help="Also check Docker Compose and Kubernetes manifests offline.",
     )
+    p.add_argument(
+        "--require-clean",
+        action="store_true",
+        help="Require a clean Git checkout before the first check and at completion.",
+    )
     args = p.parse_args()
     root = args.out.resolve()
     if (
@@ -146,16 +151,24 @@ def main():
             "Use normal Python and a new test folder beneath an existing scratch directory outside this checkout."
         )
     root.mkdir()
-    report = dict(
-        format="restoration-studio-checkout-v1",
-        started=datetime.now(timezone.utc).isoformat(),
-        source=source(),
-        technicalOnly=True,
-        passed=False,
-        checks=[],
-    )
+    report = {
+        "format": "restoration-studio-checkout-v1",
+        "started": datetime.now(UTC).isoformat(),
+        "source": None,
+        "requireClean": args.require_clean,
+        "technicalOnly": True,
+        "passed": False,
+        "checks": [],
+    }
     code = 1
     try:
+        report["source"] = source()
+        if args.require_clean and (
+            report["source"]["clean"] is not True or not report["source"]["commit"]
+        ):
+            raise RuntimeError(
+                "Release checks require a clean Git checkout with an identified commit."
+            )
         for label, cmd, output in checks(args.browser, args.profiles):
             report["current"] = label
             with TemporaryDirectory(dir=root, prefix=label + "-") as tmp:
@@ -179,7 +192,7 @@ def main():
             file=sys.stderr,
         )
     finally:
-        report["finished"] = datetime.now(timezone.utc).isoformat()
+        report["finished"] = datetime.now(UTC).isoformat()
         with (root / "checkout.json").open("x", encoding="utf-8") as out:
             json.dump(report, out, indent=2, sort_keys=True)
             out.write("\n")
