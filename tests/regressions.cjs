@@ -764,9 +764,12 @@ async function network(route) {
             await settled();
             for (let k = 0; k < 100; k++) {
               const f = 3 + Math.floor(rand() * (item.stop - 14));
-              const seek = event('seeked');
+              // A queued seeked from pause can arrive after video.seeking
+              // has cleared. Require this request's seeking event first.
+              const started = event('seeking');
               video.currentTime = item.pts / 1000 + (f + 0.3) / rate;
-              await seek;
+              await started;
+              await event('seeked');
               await settled();
               steps.push({ ...snapshot(), target: f });
               const on = event('playing');
@@ -777,6 +780,7 @@ async function network(route) {
               const off = event('pause');
               play.click();
               await off;
+              if (video.seeking) await event('seeked');
               await settled();
               pauses.push(snapshot());
             }
