@@ -1,14 +1,14 @@
 # Manual production only. Workstation providers and the pilot library stay outside this image.
-ARG PYTHON_IMAGE=python:latest
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 FROM ${PYTHON_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1 \
     OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
     HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HOME=/tmp
 WORKDIR /studio/app
-COPY requirements.txt requirements-projects.txt ./
+COPY requirements.lock requirements-projects.lock ./
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg tini \
- && python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements-projects.txt \
+ && python -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: -r requirements-projects.lock \
  && python -m pip check \
  && python -c "import aiohttp, numpy, PIL" \
  && ffmpeg -nostdin -v error -f lavfi -i testsrc2=s=160x120:d=0.12 -c:v libx264 -f null - \

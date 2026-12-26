@@ -170,3 +170,6 @@ renders/
 *.local
 catalog.json
 providers.json
+!requirements.lock
+!requirements-projects.lock
+!requirements-checks.lock

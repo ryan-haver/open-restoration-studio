@@ -1,0 +1,113 @@
+name: Studio qualification
+on:
+  push:
+    branches: [main, qa/enterprise-readiness]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [checkout, media, images]
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: ${{ github.workspace }}
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      STUDIO_COMPACT_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install locked dependencies in a fresh environment
+        run: |
+          python -m venv "$RUNNER_TEMP/env"
+          "$RUNNER_TEMP/env/bin/python" -m pip install --only-binary=:all: --require-hashes -r requirements-checks.lock
+          "$RUNNER_TEMP/env/bin/python" -m pip check
+          echo "$RUNNER_TEMP/env/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - if: matrix.group == 'checkout'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Browser, CPU, media clock, recovery and deployment contracts
+        if: matrix.group == 'checkout'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          google-chrome --version
+          python -B tests/check_checkout.py --suite --out "$RUNNER_TEMP/suite"
+          cp "$RUNNER_TEMP/suite/checkout.json" "$RUNNER_TEMP/evidence/"
+      - name: Extended picture, dialogue and routing recovery
+        if: matrix.group == 'media'
+        run: |
+          for case in picture dialogue routing; do
+            python -B "tests/${case}_cases.py" --out "$RUNNER_TEMP/$case"
+            test -s "$RUNNER_TEMP/$case/passed.json"
+          done
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/evidence/media.commit"
+      - name: Build, inventory and verify the exact candidate images
+        if: matrix.group == 'images'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          sudo apt-get install -y --no-install-recommends skopeo
+          docker buildx create --use --driver docker-container
+          bash tests/build-images.sh
+          python -B tests/containers.py "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: studio-${{ matrix.group }}-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/qa/enterprise-readiness')
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: studio-*-${{ github.sha }}
+          merge-multiple: true
+          path: proof
+      - name: Bind both platform digests and all reports to the tested revision
+        run: |
+          cd proof
+          jq -e --arg sha "$GITHUB_SHA" '.passed and .suite and .source.clean and .source.commit==$sha' checkout.json
+          test "$(cat media.commit)" = "$GITHUB_SHA"
+          jq -e '.projects.coldRestore and .studio.recreated' containers.json
+          sha256sum *.json media.commit > ../subjects.txt
+          for role in studio projects; do
+            jq -e --arg sha "$GITHUB_SHA" --arg role "$role" '.commit==$sha and .role==$role and (.digest | test("^sha256:[a-f0-9]{64}$"))' "$role.json"
+            printf '%s  %s\n' "$(jq -r '.digest[7:]' "$role.json")" "studio-$role" >> ../subjects.txt
+          done
+      - name: Sign candidate provenance without publishing an image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: subjects.txt
+      - name: Verify the signed evidence against this workflow and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for path in proof/*.json proof/media.commit; do
+            gh attestation verify "$path" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/qualification.yml"
+          done

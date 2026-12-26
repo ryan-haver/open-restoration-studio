@@ -1,6 +1,6 @@
 **
 !Dockerfile
-!requirements.txt
+!requirements.lock
 !studio.py
 !review_audio.py
 !studio_access.py

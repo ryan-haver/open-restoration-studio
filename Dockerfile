@@ -1,9 +1,10 @@
-ARG PYTHON_IMAGE=python:latest
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 FROM ${PYTHON_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONUTF8=1
 WORKDIR /studio/app
-COPY requirements.txt ./
-RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements.txt \
+COPY requirements.lock ./
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: -r requirements.lock \
+    && python -m pip check \
     && mkdir -p /studio/work /studio/library /studio/outputs \
     && chown 10001:10001 /studio/work
 ARG STUDIO_BUILD=local

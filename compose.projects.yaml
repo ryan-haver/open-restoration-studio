@@ -9,7 +9,7 @@ services:
       dockerfile: Dockerfile.projects
       args:
         STUDIO_BUILD: ${STUDIO_BUILD:-local}
-        PYTHON_IMAGE: ${STUDIO_BASE_IMAGE:-python:latest}
+        PYTHON_IMAGE: ${STUDIO_BASE_IMAGE:-python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76}
     environment:
       STUDIO_EXPECT_BUILD: ${STUDIO_BUILD:-local}
     user: "10001:10001"

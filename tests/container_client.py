@@ -1,4 +1,4 @@
-"""Run from test_restoration_studio_container.py inside an isolated disposable fixture."""
+"""Run inside a disposable CI container via tests/containers.py."""
 
 from __future__ import annotations
 import hashlib
@@ -175,6 +175,10 @@ def produce(root):
     assert status["recent"], status["current"]
     snap = status["recent"][0]
     assert snap["id"] == item["id"]
+    with urlopen(origin + "/v1/backups/" + item["id"], timeout=30) as reply:
+        bundle = reply.read()
+    assert hashlib.sha256(bundle).hexdigest() == snap["sha256"]
+    Path("/tmp/proof.zip").write_bytes(bundle)
     tag = (
         subprocess.check_output(["ffmpeg", "-version"])
         .decode()
@@ -215,7 +219,7 @@ def restore():
             "--target",
             str(target),
             "--bundle",
-            "/tmp/proof.zip",
+            "/proof.zip",
             "--sha256",
             sha,
         ],
@@ -275,6 +279,8 @@ if sys.argv[1] == "produce":
         and ready["build"] == os.environ["STUDIO_EXPECT_BUILD"]
     )
     produce(root)
+elif sys.argv[1] == "reopen":
+    check_approved(get(sys.argv[2]), sys.argv[3])
 elif sys.argv[1] == "restore":
     origin = "http://127.0.0.1:8778"
     restore()
