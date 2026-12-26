@@ -4,6 +4,8 @@
 
 The assessment covers the public application at `04cdb4a` and two additional synthetic regressions in this checkout. The target is a self-hosted studio where multiple people work on the same series, permissions are attributable, and losing a workstation or worker does not lose an approved performance. A dedicated workstation remains a useful deployment option.
 
+**After this baseline** — The [rollout guide](studio-rollout.md) tracks implemented recording recovery, gateway roles, operational gauges, digest rendering and the combined qualification command. The gaps below describe the original release and the remaining site acceptance work.
+
 ## What has actually been exercised
 
 | Evidence | Result | Remaining boundary |

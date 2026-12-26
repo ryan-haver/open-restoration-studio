@@ -28,8 +28,9 @@ from .core import (
 from .intake import inventory, pick, stream
 from .runner import Runner
 from .store import Store
-from . import routing, master, continuity, handoff
+from . import routing, master, continuity, handoff, operations
 from studio import serve_media
+import studio_access
 
 HEADERS = {
     "Cache-Control": "no-store",
@@ -59,6 +60,7 @@ def board(root, inbox, hosts, stop=None, config=None):
     from .providers import capacity, describe
     from .features import inspect as inspect_tools
 
+    access = studio_access.middleware()
     features = inspect_tools()
 
     store = Store(root, config)
@@ -102,7 +104,7 @@ def board(root, inbox, hosts, stop=None, config=None):
                         and req.headers.get("X-Desk-Key") != guard
                     ):
                         raise Conflict("Reconnect to the current desk before saving.")
-                    if req.path.endswith("/upload"):
+                    if req.path.endswith("/upload") or "save" in req.match_info:
                         require(
                             req.content_type == "application/octet-stream",
                             "Choose a media file to upload.",
@@ -142,7 +144,7 @@ def board(root, inbox, hosts, stop=None, config=None):
         res.headers.update(HEADERS)
         return res
 
-    app = web.Application(middlewares=[contract], client_max_size=12 * MAX_TEXT)
+    app = web.Application(middlewares=[access, contract], client_max_size=12 * MAX_TEXT)
     app[STORE] = store
     app[RUNNER] = runner
 
@@ -204,9 +206,14 @@ def board(root, inbox, hosts, stop=None, config=None):
         return web.json_response(
             dict(
                 **store.overview(),
+                team=studio_access.CURRENT.get(),
                 serverTime=now(),
                 desktop=bool(stop),
-                backup=maintenance.summary(),
+                backup=(
+                    maintenance.summary() if not studio_access.CURRENT.get()
+                    or studio_access.CURRENT.get()["role"] == "admin"
+                    else {"current": None, "recent": [], "busy": maintenance.busy}
+                ),
                 workspace=fingerprint(str(root)),
                 available=max(0, shutil.disk_usage(root).free - FREE_RESERVE),
                 build=os.environ.get("STUDIO_BUILD", "desktop"),
@@ -220,13 +227,23 @@ def board(root, inbox, hosts, stop=None, config=None):
 
     measuring = asyncio.Lock()
 
+    @routes.get("/v1/metrics")
+    async def metrics(req):
+        sample = operations.measure(store, runner, maintenance)
+        return web.Response(
+            text=operations.prometheus(sample),
+            headers={"Content-Type": "text/plain; version=0.0.4; charset=utf-8"},
+        )
+
     @routes.post("/v1/capacity")
     async def resources(req):
         if measuring.locked():
             raise Conflict("A worker check is in progress. Try again shortly.")
         async with measuring:
             sample = await asyncio.to_thread(capacity, store.providers)
-            return web.json_response(dict(**sample, measured=now()))
+            return web.json_response(
+                {**sample, "measured": now(), "health": operations.measure(store, runner, maintenance)}
+            )
 
     @routes.get("/v1/inbox")
     async def files(req):
@@ -339,6 +356,7 @@ def board(root, inbox, hosts, stop=None, config=None):
         rev = p.get("rev")
         require(type(rev) is int, "Load the latest episode first.")
         ep = store.get(key, rev)
+        studio_access.action(store, key, action, p)
         if action == "previewNotes":
             rows, receipt = continuity.preview(
                 store, ep, store.results(ep), p.get("item")

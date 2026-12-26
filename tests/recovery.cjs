@@ -206,6 +206,18 @@ async function restoreNotes(page, file, allow = false) {
     assert.equal(before.tracks[0].cue, 'E001-0001');
     assert.equal(before.samples, 192000);
     assert.equal(before.onset, 48 * (1010 + 70 + 50));
+    await button(source, 'Studio audio').click();
+    await button(source, 'Save to Studio').click();
+    await source.getByText(/Saved and verified in Studio/).waitFor();
+    await source.locator('#close').click();
+    const recovered = await open(browser, origins[0]);
+    assert.equal((await status(recovered)).tracks.length, 0);
+    await button(recovered, 'Studio audio').click();
+    await button(recovered, 'Restore version').click();
+    await recovered.locator('#modal').waitFor({state:'hidden'});
+    assert.deepEqual(await status(recovered), before);
+    report.serverRestore = true;
+    await recovered.context().close();
     await exportPanel(source);
     const archive = await download(source, () => button(source, 'Back up takes and timing').click());
     const sheet = await download(source, () => button(source, 'Save timing sheet · JSON').click());

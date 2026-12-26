@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from studio_access import CURRENT
 
 from . import (
     treatments,
@@ -213,6 +214,8 @@ class Store:
         return json.loads(row["data"])
 
     def record(self, ep, event, receipt):
+        if actor := CURRENT.get():
+            receipt = (receipt if isinstance(receipt, dict) else {"data": receipt}) | {"_actor": actor}
         self.sql(
             "INSERT INTO decisions(episode,rev,event,at,receipt) VALUES(?,?,?,?,?)",
             ep["id"],

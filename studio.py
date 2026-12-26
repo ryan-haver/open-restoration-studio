@@ -20,6 +20,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+import review_audio
+import studio_access
+
 STATIC = Path(__file__).resolve().parent / "web"
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 KINDS = ("subtitle", "picture", "audio", "general")
@@ -385,6 +388,7 @@ class Ledger:
         self.path = state / "reviews.sqlite3"
         self.revision = revision
         with self.connection() as con:
+            review_audio.initialize(con)
             con.execute(
                 "CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, project TEXT NOT NULL,"
                 " identity TEXT NOT NULL, rev INTEGER NOT NULL, body TEXT NOT NULL,"
@@ -599,7 +603,10 @@ def application(project, state, hosts, shutdown=None):
                     raise web.HTTPForbidden()
                 if req.method not in ("HEAD", "GET"):
                     if (
-                        req.content_type != "application/json"
+                        req.content_type != (
+                            "application/octet-stream" if "save" in req.match_info
+                            else "application/json"
+                        )
                         or req.headers.get("X-Review-Revision") != project.revision
                     ):
                         raise web.HTTPConflict(
@@ -645,7 +652,7 @@ def application(project, state, hosts, shutdown=None):
         finally:
             req.app[WRITES].discard(task)
 
-    app = web.Application(middlewares=[observe, guard], client_max_size=MAX_BYTES)
+    app = web.Application(middlewares=[studio_access.middleware(), observe, guard], client_max_size=MAX_BYTES)
     app[WRITES] = set()
     app[DRAINING] = asyncio.Event()
     routes = web.RouteTableDef()
@@ -694,6 +701,7 @@ def application(project, state, hosts, shutdown=None):
                 "desktop": shutdown is not None,
                 "build": os.getenv("STUDIO_BUILD", "desktop"),
                 "protocol": 2,
+                **studio_access.capabilities(),
             }
         )
 
@@ -763,7 +771,7 @@ def application(project, state, hosts, shutdown=None):
     async def add(req):
         rows = await req.json()
         check(isinstance(rows, list) and 0 < len(rows) <= 500, "Invalid batch")
-        records = [project.record(x) for x in rows]
+        records = [project.record(studio_access.authored(x)) for x in rows]
         return web.json_response(await asyncio.to_thread(db.add, records), status=201)
 
     @routes.post("/api/notes/{identity}")
@@ -775,7 +783,7 @@ def application(project, state, hosts, shutdown=None):
             req.match_info["identity"],
             body["rev"],
             body["state"],
-            body["author"],
+            req[studio_access.ACTOR] if studio_access.ACTOR in req else body["author"],
         )
         return web.json_response(result)
 
@@ -793,6 +801,10 @@ def application(project, state, hosts, shutdown=None):
             response.content_type = "application/javascript"
         return response
 
+    async def audio_edition(req):
+        return project, db
+
+    review_audio.register(routes, "", audio_edition)
     app.add_routes(routes)
     return app
 
@@ -899,6 +911,7 @@ def snapshot(source, target):
                     "SELECT revision,program,anchors FROM editions ORDER BY revision"
                 ):
                     digest.update(json.dumps(edition).encode())
+            digest.update(review_audio.audit(con).encode())
             return count, digest.hexdigest()
 
         before = evidence(src)

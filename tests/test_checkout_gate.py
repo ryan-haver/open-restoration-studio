@@ -53,3 +53,16 @@ class CheckoutGate(unittest.TestCase):
         dirty = dict(clean, clean=False)
         self.assertEqual(self.check_run(clean, clean), (0, 1))
         self.assertEqual(self.check_run(dirty, dirty, require_clean=False), (0, 1))
+
+    def test_suite_requires_complete_evidence(self):
+        groups = [label for label, _, _ in runner.checks(["chrome"], True, True)]
+        self.assertEqual(len(groups), 12)
+        self.assertIn("chrome-review", groups)
+        for row in [
+            {"test": "unit", "ran": 20, "skipped": 1, "expectedFailures": 0},
+            {"test": "master_cases", "outputs": ["picture", "english"]},
+            {"test": "chrome-projects", "layouts": 0, "journeys": 4, "errors": 0},
+            {"test": "profiles", "result": {"teamProfiles": []}},
+        ]:
+            with self.subTest(test=row["test"]):
+                self.assertRaises(RuntimeError, runner.check_evidence, row)

@@ -8,6 +8,7 @@ Restore only your own verified bundles, to a previously absent directory.
 from __future__ import annotations
 from contextlib import closing
 from hashlib import sha256
+import review_audio
 import json
 import os
 import ntpath
@@ -42,6 +43,7 @@ def backup_db(path, out):
     require(not out.exists(), "Choose a new database copy.")
     with dbfile(path) as source, closing(sqlite3.connect(out)) as dest:
         source.backup(dest, pages=512, sleep=0.1)
+        review_audio.audit(dest)
         require(
             dest.execute("pragma integrity_check").fetchone() == ("ok",),
             "Check the workspace ledger.",
@@ -233,6 +235,7 @@ def check_contents(root):
                 )
         for f in root.glob("reviews/*/reviews.sqlite3"):
             with dbfile(f) as review:
+                review_audio.audit(review)
                 require(
                     review.execute("pragma integrity_check").fetchone() == ("ok",),
                     "The review ledger is incomplete.",

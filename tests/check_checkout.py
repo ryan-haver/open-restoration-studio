@@ -29,10 +29,10 @@ def source():
     }
 
 
-def checks(browsers, profiles):
+def checks(browsers, profiles, suite=False):
     py = [sys.executable, "-B"]
     yield "features", [*py, "-m", "desk.features"], False
-    yield "unit", [*py, "-m", "unittest", "discover", "-s", "tests", "-q"], False
+    yield "unit", [*py, "tests/run_units.py"], False
     yield "clock", ["node", "tests/clocks.mjs"], False
     yield "series", ["node", "tests/series.mjs"], False
     for test in ("desk_proofs", "desk_regression", "picture_alignment", "master_cases"):
@@ -41,6 +41,12 @@ def checks(browsers, profiles):
         cmd = [*py, "tests/desk_cases.py", "--browser", browser]
         yield browser + "-practice", [*cmd, "--practice"], True
         yield browser + "-projects", cmd, True
+        if suite:
+            yield (
+                browser + "-review",
+                [*py, "tests/acceptance.py", "--only", "review", "--browsers", browser],
+                True,
+            )
     if profiles:
         yield "profiles", [*py, "tests/check_deployments.py"], False
 
@@ -71,7 +77,7 @@ def exercise(folder, label, cmd, use_out):
     )
     proof = folder / "case"
     if use_out:
-        cmd = [*cmd, "--out", str(proof)]
+        cmd = [*cmd, "--output" if label.endswith("-review") else "--out", str(proof)]
     started = time.monotonic()
     print("Checking", label, flush=True)
     result = subprocess.run(
@@ -85,6 +91,38 @@ def exercise(folder, label, cmd, use_out):
     detail = {"test": label, "seconds": round(time.monotonic() - started, 2)}
     if label in ("features", "profiles"):
         detail["result"] = json.loads(result.stdout)
+    elif label == "unit":
+        detail.update(json.loads((folder / "units.json").read_bytes()))
+    elif label.endswith("-review"):
+        browser = label.split("-")[0]
+        recovered = json.loads((proof / f"restore-{browser}.json").read_bytes())
+        jobs = [
+            "ui",
+            "notes",
+            "audio",
+            "stall",
+            "takes",
+            "callback",
+            "markers",
+            "offsets",
+        ]
+        for job in jobs:
+            row = json.loads((proof / f"{browser}-{job}.json").read_bytes())
+            if row["errors"] or row["browser"] != recovered["version"]:
+                raise RuntimeError("Review browser evidence differs.")
+        if (
+            recovered["issues"]
+            or not recovered["sameBytes"]
+            or not recovered["serverRestore"]
+        ):
+            raise RuntimeError("Incomplete recording recovery evidence.")
+        detail.update(
+            version=recovered["version"],
+            jobs=jobs,
+            notes=recovered["notes"],
+            browserRecovery=True,
+            studioRecovery=True,
+        )
     elif label == "clock":
         detail["frameRates"] = len(
             json.loads((folder / "clock-results.json").read_bytes())["rates"]
@@ -112,6 +150,31 @@ def exercise(folder, label, cmd, use_out):
     return detail
 
 
+def check_evidence(detail):
+    label = detail["test"]
+    if label == "unit" and (
+        not detail["ran"] or detail["skipped"] or detail["expectedFailures"]
+    ):
+        raise RuntimeError(
+            "Release requires passing units without skips or expected failures."
+        )
+    if label.endswith(("-practice", "-projects")) and (
+        detail["errors"] or not detail["layouts"] or not detail["journeys"]
+    ):
+        raise RuntimeError("Browser checks incomplete.")
+    if label == "master_cases" and detail["outputs"] != ["picture", "english", "dub"]:
+        raise RuntimeError("Missing delivery profile.")
+    if label == "profiles":
+        profiles = detail["result"]
+        if (
+            len(profiles["teamProfiles"]) != 2
+            or len(profiles["compose"]) != 3
+            or len(profiles["kubernetes"]) != 2
+            or not profiles["projectsInbox"]
+        ):
+            raise RuntimeError("Missing deployment profile.")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
@@ -137,7 +200,15 @@ def main():
         action="store_true",
         help="Require a clean Git checkout before the first check and at completion.",
     )
+    p.add_argument(
+        "--suite",
+        action="store_true",
+        help="Run release checks, including clean Git state, Chrome (or selected browsers), Review recovery and deployment profiles.",
+    )
     args = p.parse_args()
+    if args.suite:
+        args.browser = args.browser or ["chrome"]
+        args.require_clean = args.profiles = True
     root = args.out.resolve()
     if (
         not __debug__
@@ -156,6 +227,7 @@ def main():
         "started": datetime.now(UTC).isoformat(),
         "source": None,
         "requireClean": args.require_clean,
+        "suite": args.suite,
         "technicalOnly": True,
         "passed": False,
         "checks": [],
@@ -169,10 +241,13 @@ def main():
             raise RuntimeError(
                 "Release checks require a clean Git checkout with an identified commit."
             )
-        for label, cmd, output in checks(args.browser, args.profiles):
+        for label, cmd, output in checks(args.browser, args.profiles, args.suite):
             report["current"] = label
             with TemporaryDirectory(dir=root, prefix=label + "-") as tmp:
-                report["checks"].append(exercise(Path(tmp), label, cmd, output))
+                detail = exercise(Path(tmp), label, cmd, output)
+                report["checks"].append(detail)
+                if args.suite:
+                    check_evidence(detail)
         if source() != report["source"]:
             raise RuntimeError(
                 "The Git revision or working state changed. Rerun on a fixed revision."

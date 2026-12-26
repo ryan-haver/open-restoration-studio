@@ -11,7 +11,9 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 SHA = r"sha256:[0-9a-f]{64}"
-IMAGE = r"restoration-studio(?:-[a-z0-9-]+)?:latest"
+LOCAL_IMAGE = r"restoration-studio(?:-[a-z0-9-]+)?:latest"
+REGISTRY_IMAGE = r"[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:/[a-z0-9][a-z0-9._-]*)+@" + SHA
+IMAGE = f"(?:{LOCAL_IMAGE}|{REGISTRY_IMAGE})"
 
 
 def require(ok, message):
@@ -73,11 +75,39 @@ def verify_inbox(spec, expected):
     )
 
 
-def render(text, image, source, base, identity, catalog=None, *, projects=False, inbox_claim=None):
-    require(re.fullmatch(IMAGE, image), "Use a Studio local image tagged latest")
+def with_team(text, secret, host):
+    def dns(value):
+        return isinstance(value, str) and len(value) <= 253 and all(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+            for label in value.split(".")
+        )
+    require(dns(secret) and dns(host), "Supply a valid team Secret name and gateway hostname")
+    for marker, extra in (
+        ("          env:", '            - name: STUDIO_TEAM_FILE\n'
+         '              value: /run/studio/team.json\n'
+         '            - name: STUDIO_ALLOWED_HOSTS\n'
+         f'              value: "{host}"'),
+        ("          volumeMounts:", '            - name: team\n'
+         '              mountPath: /run/studio\n'
+         '              readOnly: true'),
+        ("      volumes:", '        - name: team\n'
+         '          secret:\n'
+         f'            secretName: "{secret}"\n'
+         '            items:\n'
+         '              - key: team.json\n'
+         '                path: team.json'),
+    ):
+        require(text.count(marker) == 1, "Unexpected Studio team template")
+        text = text.replace(marker, marker + "\n" + extra)
+    return text
+
+
+def render(text, image, source, base, identity, catalog=None, *, projects=False, inbox_claim=None,
+           team_secret=None, team_host=None):
+    require(re.fullmatch(IMAGE, image), "Use a local Studio tag or a fully qualified image digest")
     require(re.fullmatch("[0-9a-f]{40}", source), "Select the full approved commit")
     require(
-        re.fullmatch(r"python:latest@" + SHA, base),
+        re.fullmatch(r"python:[a-zA-Z0-9._-]+@" + SHA, base),
         "Record the resolved Python base when building",
     )
     require(re.fullmatch(SHA, identity), "Missing built image ID")
@@ -114,6 +144,12 @@ def render(text, image, source, base, identity, catalog=None, *, projects=False,
     if inbox_claim is not None:
         require(projects, "Only Projects can mount an inbox claim")
         text = with_inbox(text, inbox_claim)
+    if "@" in image:
+        marker = "imagePullPolicy: Never"
+        require(text.count(marker) == 1, "Unexpected pull policy")
+        text = text.replace(marker, "imagePullPolicy: IfNotPresent")
+    if team_secret is not None or team_host is not None:
+        text = with_team(text, team_secret, team_host)
     metadata = {
         "image": image,
         "build": source,
@@ -127,6 +163,9 @@ def render(text, image, source, base, identity, catalog=None, *, projects=False,
         metadata.update(role="projects", protocol=1)
         if inbox_claim is not None:
             metadata["inboxClaim"] = inbox_claim
+    if team_secret is not None:
+        metadata["teamSecret"] = team_secret
+        metadata["teamHost"] = team_host
     return metadata, text
 
 
@@ -166,6 +205,8 @@ def package(args):
         sha(args.catalog.read_bytes()) if args.catalog else None,
         projects=projects,
         inbox_claim=args.inbox_claim,
+        team_secret=args.team_secret,
+        team_host=args.team_host,
     )
     args.destination.mkdir(parents=True, exist_ok=False)
     (args.destination / filename).write_bytes(manifest.encode())
@@ -220,6 +261,28 @@ def verify_pod(record, pod, ready):
         "Expected one ready Studio container",
     )
     running = statuses[0]["imageID"].split("@")[-1].split("://")[-1]
+    if "@" in record["image"] or "teamSecret" in record:
+        spec = item["spec"]
+        containers = spec["containers"]
+        require(len(containers) == 1, "Expected one Studio container")
+        container = containers[0]
+        require(container["image"] == record["image"], "Different image reference")
+        if "teamSecret" in record:
+            env = {e["name"]: e.get("value") for e in container.get("env", [])}
+            require(
+                env.get("STUDIO_TEAM_FILE") == "/run/studio/team.json"
+                and env.get("STUDIO_ALLOWED_HOSTS") == record["teamHost"]
+                and any(v["name"] == "team" and v.get("secret", {}).get("secretName") == record["teamSecret"]
+                        for v in spec["volumes"])
+                and any(v["name"] == "team" and v["mountPath"] == "/run/studio" and v.get("readOnly") is True
+                        for v in container["volumeMounts"]),
+                "Different identity configuration",
+            )
+        if "@" in record["image"]:
+            require(container["imagePullPolicy"] == "IfNotPresent", "Different pull policy")
+            # Kubernetes runtimes report either the pinned manifest or the local config ID.
+            if running == record["image"].split("@")[1]:
+                running = record["imageID"]
     compare(record, ready, running)
 
 
@@ -275,7 +338,9 @@ def main():
     make.add_argument("--commit", required=True)
     make.add_argument("--role", choices=("studio", "projects"), default="studio")
     make.add_argument("--catalog", type=Path)
-    make.add_argument("--image")
+    make.add_argument("--image", help="Locally inspected Studio tag or registry image pinned by digest")
+    make.add_argument("--team-secret", help="Existing Kubernetes Secret containing team.json")
+    make.add_argument("--team-host", help="Trusted gateway hostname without scheme or port")
     make.add_argument("--inbox-claim", help="Existing read-only media PVC for Projects")
     make.add_argument("destination", type=Path)
     make.set_defaults(run=package)

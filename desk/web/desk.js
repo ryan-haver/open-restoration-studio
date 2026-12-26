@@ -43,7 +43,7 @@ const busy = (b) => {
 };
 function headers() {
   const b = state.desk;
-  $('#signal').textContent = b.fault ? 'Worker stopped' : b.paused ? 'Queue paused' : 'Local workspace';
+  $('#signal').textContent = b.fault ? 'Worker stopped' : b.paused ? 'Queue paused' : b.team ? b.team.role + ' · ' + b.team.id.slice(0, 18) : 'Local workspace';
   $('#storage').textContent = bytes(b.available) + ' available';
   $('#jobs').textContent = b.jobs.filter(active).length || '';
   for (const name of ['home', 'activity']) {

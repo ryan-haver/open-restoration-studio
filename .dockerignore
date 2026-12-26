@@ -2,6 +2,8 @@
 !Dockerfile
 !requirements.txt
 !studio.py
+!review_audio.py
+!studio_access.py
 !web/
 !web/*.css
 !web/*.svg

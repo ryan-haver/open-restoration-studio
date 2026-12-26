@@ -28,7 +28,8 @@ async def serve(a, root, inbox):
     app = board(
         root,
         inbox,
-        ["localhost", "127.0.0.1", "::1", *a.allowed_host],
+        ["localhost", "127.0.0.1", "::1", *a.allowed_host,
+         *(h.strip().lower() for h in os.getenv("STUDIO_ALLOWED_HOSTS", "").split(",") if h.strip())],
         stop if a.desktop else None,
         configured(a.providers),
     )

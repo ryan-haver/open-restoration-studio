@@ -5,6 +5,8 @@ import asyncio
 import json
 from collections import OrderedDict
 from aiohttp import web
+import review_audio
+import studio_access
 from .core import APP, Conflict, ident, require, safe, require_file
 from studio import Ledger, Project, serve_media, stamp
 
@@ -48,6 +50,8 @@ def register(routes, store, static):
         await asyncio.to_thread(project.assert_current)
         return project, db
 
+    review_audio.register(routes, "/review/{id}", lookup)
+
     @routes.get("/review/{id}/")
     @routes.get("/review/{id}/{name}")
     async def page(req):
@@ -65,6 +69,7 @@ def register(routes, store, static):
                 "desktop": False,
                 "build": "snapshot",
                 "protocol": 2,
+                **studio_access.capabilities(),
                 "episode": store.job(req.match_info["id"])["episode"],
             }
         )
@@ -103,7 +108,7 @@ def register(routes, store, static):
         rows = await req.json()
         require(type(rows) is list and 0 < len(rows) <= 500, "Check note count.")
         return web.json_response(
-            await asyncio.to_thread(db.add, [p.record(x) for x in rows]), status=201
+            await asyncio.to_thread(db.add, [p.record(studio_access.authored(x)) for x in rows]), status=201
         )
 
     @routes.post("/review/{id}/api/notes/{name}")
@@ -115,6 +120,6 @@ def register(routes, store, static):
             result = await asyncio.to_thread(db.restore, p, body)
         else:
             result = await asyncio.to_thread(
-                db.update, key, body["rev"], body["state"], body["author"]
+                db.update, key, body["rev"], body["state"], req[studio_access.ACTOR] if studio_access.ACTOR in req else body["author"]
             )
         return web.json_response(result)

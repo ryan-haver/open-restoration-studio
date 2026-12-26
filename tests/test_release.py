@@ -11,6 +11,35 @@ from tools.release import APP, compare, render, verify_pod
 
 
 class TestRelease(unittest.TestCase):
+    def test_team_image_and_identity_binding(self):
+        import yaml
+
+        pinned = "registry.example:5000/editor/studio@sha256:" + "a" * 64
+        args = (
+            self.template, pinned, "1" * 40, "python:3.12-slim@sha256:" + "b" * 64,
+            "sha256:" + "c" * 64, "d" * 64,
+        )
+        record, body = render(*args,team_secret="review-team", team_host="studio.example")
+        deploy = next(d for d in yaml.safe_load_all(body) if d["kind"] == "Deployment")
+        pod = deploy["spec"]["template"]
+        status = {"name":"studio", "ready":True, "imageID":pinned}
+        pod["status"] = {"containerStatuses":[status]}
+        running = {"items":[pod]}
+        ready = {"ok":True, "build":record["build"], "revision":record["revision"]}
+        verify_pod(record,running,ready)
+        status["imageID"] = "sha256:" + "9"*64
+        self.assertRaises(ValueError,verify_pod,record,running,ready)
+        status["imageID"] = record["imageID"]
+        verify_pod(record,running,ready)
+        pod["spec"]["containers"][0]["image"] = "restoration-studio:latest"
+        self.assertRaises(ValueError,verify_pod,record,running,ready)
+        pod["spec"]["containers"][0]["image"] = pinned
+        pod["spec"]["volumes"][0]["secret"]["secretName"]="other-team"
+        self.assertRaises(ValueError,verify_pod,record,running,ready)
+        self.assertRaises(ValueError,render,*args,team_secret="review-team")
+        self.assertRaises(ValueError,render,*args,team_secret="x",team_host="not a host")
+        self.assertRaises(ValueError,render,args[0],"registry.example/studio:latest",*args[2:])
+
     def setUp(self):
         self.template = (APP / "k8s/studio.yaml").read_text(encoding="utf8")
 

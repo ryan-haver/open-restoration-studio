@@ -97,10 +97,14 @@ export function delivery(e) {
  ${
    s
      ? `<p>Confirmed by ${h(s.name)} on ${h(new Date(s.when).toLocaleString())}.</p><small>${h(s.playback)}</small><code>SHA-256 ${h(s.file)}</code>${link('Private decision log', '/v1/episodes/' + e.id + '/record', 'tight')}`
+     : r && state.desk.team && state.desk.team.role !== 'approver'
+       ? '<p>Ready for an independent approver. Share the link to this edition with your release reviewer.</p>'
      : r
        ? form(
            'approve',
-           input('Reviewer name', 'name', '', 'required maxlength="64"') +
+           (state.desk.team
+             ? '<p>Approving as <strong>' + h(state.desk.team.id) + '</strong></p>'
+             : input('Reviewer name', 'name', '', 'required maxlength="64"')) +
              field(
                'Playback devices and exception decisions',
                '<textarea required maxlength="240" rows="2" name="playback"></textarea>',

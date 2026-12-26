@@ -127,6 +127,13 @@ export async function workerCheck() {
     Queue: b.fault ? 'Stopped' : b.hold ? 'Check worker' : b.paused ? 'Paused' : 'Available',
     'Jobs in queue': b.jobs.filter((j) => j.state === 'queued').length,
     'Working space': bytes(b.available),
+    ...(sample.health ? {
+      'Oldest queued job': sample.health.queued_jobs ? Math.ceil(sample.health.oldest_wait_seconds / 60) + ' min' : 'Queue empty',
+      'Failed or interrupted · 24h': sample.health.failed_or_interrupted_jobs_24h,
+      'Latest local backup': sample.health.latest_local_backup_age_seconds < 0
+        ? 'No local receipt'
+        : Math.floor(sample.health.latest_local_backup_age_seconds / 3600) + ' h ago',
+    } : {}),
     'GPU 0': !gpu.length
       ? 'No GPU models registered'
       : free === null
@@ -151,12 +158,12 @@ export function activity() {
       b.backup.busy
         ? ''
         : button('Check worker', 'workerCheck') +
-            button('Backups', 'backup') +
-            (b.hold || b.fault
+            (!b.team || b.team.role === 'admin' ? button('Backups', 'backup') : '') +
+            ((b.team && !['admin', 'editor'].includes(b.team.role)) || b.hold || b.fault
               ? ''
               : button(b.paused ? 'Resume queue' : 'Pause queue', b.paused ? 'resume' : 'pause')),
     ) +
-    backups(b) +
+    (!b.team || b.team.role === "admin" ? backups(b) : "") +
     recovery(b) +
     (b.hold
       ? `<div class="panel stack"><h2>Check interrupted worker</h2><p>Restart the desk. Verify that the earlier job and its children have stopped, then confirm the device is available. Leave the lock file in place. The queue stays paused until you resume it.</p>${b.fault ? '' : button('Confirm worker stopped', 'acknowledge', b.hold)}</div>`

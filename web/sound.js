@@ -21,7 +21,7 @@ import {
 } from './ui.js';
 import { records, voiceEdges, recordPCM, voiceStem, audioDuration } from './audio-tools.js';
 
-import { audioName, reference, restoreDialog, exportAudio } from './voice-archive.js';
+import { audioName, reference, restoreDialog, exportAudio, studioAudio } from './voice-archive.js';
 
 export class Sound {
   constructor(app) {
@@ -398,7 +398,7 @@ export class Sound {
     const form = section('', msg, field('Audio file', f), field(label.placeholder, label));
     if (take) form.append(field('Character or performer label', actor));
     form.append(
-      hint('Files stay on this device in browser storage. Keep the original recordings separately.'),
+      hint('Files stay in this browser until you save to Studio or export them. Keep the originals separately.'),
       submit,
     );
     dialog(take ? 'Import a voice take' : 'Import a dub mix', form);
@@ -898,9 +898,12 @@ export class Sound {
     box.append(
       section(
         '',
+        ...(this.app.cat.audioSaves ? [btn('Studio audio', () => studioAudio(this), 'control')] : []),
         btn('Add audio note', () => this.app.review.add('audio'), 'link', 'plus'),
         hint(
-          'Dub mixes and voice takes are stored in this browser. Export your recordings before clearing local data.',
+          this.app.cat.audioSaves
+            ? 'New audio stays in this browser until you save it to Studio or export it.'
+            : 'Export recordings before clearing browser data.',
         ),
       ),
     );

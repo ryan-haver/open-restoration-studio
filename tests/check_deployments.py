@@ -149,10 +149,13 @@ def cluster(file, version, *, inbox=False):
         "Check identity",
     )
     (role,) = pod["containers"]
+    from tools.release import REGISTRY_IMAGE
+    import re
+    pinned = bool(re.fullmatch(REGISTRY_IMAGE, role["image"]))
     check(
         role["securityContext"]["readOnlyRootFilesystem"]
-        and role["imagePullPolicy"] == "Never",
-        "Use a preloaded image",
+        and role["imagePullPolicy"] == ("IfNotPresent" if pinned else "Never"),
+        "Use a pinned or preloaded image",
     )
     if role["name"] == "projects":
         mounted = [v for v in pod["volumes"] if v["name"] == "inbox"]
@@ -190,9 +193,27 @@ if __name__ == "__main__":
     env = os.environ | dict(
         STUDIO_LIBRARY=str(APP), STUDIO_OUTPUTS=str(APP), STUDIO_INBOX=str(APP)
     )
+    from tools.release import render
+    from tempfile import TemporaryDirectory
+    pinned_checks = []
+    with TemporaryDirectory() as tmp:
+        for role in ("studio", "projects"):
+            projects = role == "projects"
+            template = (APP / "k8s" / (role + ".yaml")).read_text(encoding="utf8")
+            _, manifest = render(
+                template, "registry.example/studio/" + role + "@sha256:" + "a"*64,
+                "b"*40, "python:3.12-slim@sha256:" + "c"*64, "sha256:" + "d"*64,
+                None if projects else "e"*64, projects=projects,
+                inbox_claim="studio-source" if projects else None,
+                team_secret="studio-team", team_host="review.example",
+            )
+            dest = Path(tmp) / (role + ".yaml")
+            dest.write_text(manifest, encoding="utf8")
+            pinned_checks.append(cluster(dest, args.version))
     print(
         json.dumps(
             {
+                "teamProfiles": pinned_checks,
                 "compose": [
                     compose(files, role, env, args.validator)
                     for files, role in profiles

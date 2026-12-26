@@ -12,7 +12,7 @@ npm ci
 python -B tests/check_checkout.py --out ../studio-checks
 ```
 
-Add `--browser chrome` or `--browser chrome msedge` for installed browsers and `--profiles` for Docker Compose and Kubernetes validation. For a release candidate, add `--require-clean` to reject uncommitted work or an unidentified revision. The separate Review suite covers additional browser and audio recovery behavior. See the [enterprise readiness plan](docs/enterprise-readiness.md) for required evidence and remaining limitations.
+Add `--browser chrome` or `--browser chrome msedge` for installed browsers and `--profiles` for Docker Compose and Kubernetes validation. For a release candidate run `python -B tests/check_checkout.py --suite --out ../release-checks`. This requires clean Git state, Chrome by default, Compose and the Kubernetes schema validator. It includes Review playback and recovery. To run Review separately use the command below. See the [enterprise readiness plan](docs/enterprise-readiness.md) for required evidence and remaining limitations.
 
 ```sh
 python -B tests/acceptance.py --output ../review-checks --browsers chrome

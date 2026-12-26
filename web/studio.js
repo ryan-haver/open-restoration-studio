@@ -262,7 +262,7 @@ class Studio {
       section(
         'Your work',
         hint(
-          'Notes are stored in this studio. Audio you import or record stays in this browser until you export it. Keep a separate backup. A resolved note does not approve a master.',
+          'Notes are stored in this studio. Audio stays in this browser until you save it to Studio or export it. Keep a separate backup. A resolved note does not approve a master.',
         ),
         hint(
           'Playback uses review copies. Confirm the original sound, subtitle styling, and final delivered files separately.',

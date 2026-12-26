@@ -3,6 +3,8 @@
 !requirements.txt
 !requirements-projects.txt
 !studio.py
+!review_audio.py
+!studio_access.py
 !projects.py
 !web/
 web/**

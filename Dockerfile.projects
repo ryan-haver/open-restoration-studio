@@ -16,7 +16,7 @@ RUN apt-get update \
  && mkdir -p /studio/production /studio/inbox \
  && chown 10001:10001 /studio/production \
  && chmod 0700 /studio/production
-COPY studio.py projects.py ./
+COPY studio.py review_audio.py studio_access.py projects.py ./
 COPY web/ ./web/
 COPY desk/ ./desk/
 COPY tools/workspace_snapshot.py tools/import_cut.py tools/review_media.py ./tools/

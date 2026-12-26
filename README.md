@@ -40,7 +40,7 @@ Open [Projects](http://127.0.0.1:8777/), choose **Try a sample** and select **Op
 
 **Projects** is the main workspace. **Review** is an optional second service for locked cuts, frame notes, subtitle checks and take comparisons. See [operations](docs/operations.md) for the review importer, provider setup, backups and container profiles.
 
-This is a single-operator application. Keep it on a trusted workstation or behind private access controls. Preserve original media separately and test your backups. Deployment examples require site-specific configuration and validation.
+Start on one trusted workstation. In Review, choose **Studio audio → Save to Studio** to preserve takes outside the browser. Keep separate copies of your originals. The [rollout guide](docs/studio-rollout.md) covers optional team roles behind a private identity gateway, worker health and release checks. Qualify each installation before shared use.
 
 ## License and content
 

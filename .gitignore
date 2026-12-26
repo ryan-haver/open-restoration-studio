@@ -16,6 +16,10 @@ captures/
 .env
 .env.*
 *.local.*
+team.json
+*.team.json
+*.team.*
+*.secrets.json
 *.private.*
 *.pem
 *.key

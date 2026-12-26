@@ -81,7 +81,7 @@ export class Review {
     this.flagOnly = false;
     this.shotOnly = false;
     this.all = false;
-    this.author = localStorage.getItem('reviewer') || 'Reviewer';
+    this.author = this.cat.team?.id || localStorage.getItem('reviewer') || 'Reviewer';
     this.panel = 'subs';
     this.selected = null;
     this.rows = new Map();
@@ -586,6 +586,7 @@ export class Review {
     };
   }
   changeName() {
+    if (this.cat.team) return toast('Signed in as ' + this.cat.team.id + ' · ' + this.cat.team.role);
     const author = input(this.author);
     author.maxLength = 64;
     author.dataset.draft = '';

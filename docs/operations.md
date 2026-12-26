@@ -12,7 +12,7 @@ Run commands from the checkout with the application virtual environment active. 
 | `../projects.local.json` | Optional desktop settings. The supported keys are an absolute `inbox` directory and a Boolean `providers` switch. |
 | `../providers.local.json` | Optional registration of local model environments. Keep this private. |
 | `../library/` | Optional review catalog and its playback media. |
-| `../work/` | Review ledger. Browser recordings can also live in the browser profile. Export those separately before changing browsers or clearing site data. |
+| `../work/` | Standalone Review ledger including explicit Studio audio saves. Use [Save to Studio](studio-rollout.md) or a portable export before clearing browser data. Embedded Review uses the Projects workspace. |
 
 Use a separate directory for each installation. Point the inbox only at an existing media directory outside the source tree. Never point it at your home directory, a drive root, a shared secret store or a backup. On Windows, **Open Projects.cmd** runs the desktop launcher. For custom storage, inspect `python -B projects.py --help` and use explicit paths without `--workstation`.
 

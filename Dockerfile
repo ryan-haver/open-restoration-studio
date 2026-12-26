@@ -11,7 +11,7 @@ ARG PYTHON_IMAGE
 ENV STUDIO_BUILD=${STUDIO_BUILD}
 LABEL org.opencontainers.image.revision="${STUDIO_BUILD}" \
       org.opencontainers.image.base.name="${PYTHON_IMAGE}"
-COPY studio.py ./
+COPY studio.py review_audio.py studio_access.py ./
 COPY web/ ./web/
 USER 10001:10001
 EXPOSE 8776

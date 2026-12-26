@@ -41,6 +41,7 @@ async def suite(args):
         TMPDIR=str(result),
     )
     for key in (
+        "STUDIO_TEAM_FILE",
         "STUDIO_URL",
         "STUDIO_TEST_CATALOG",
         "STUDIO_SRT_DIR",
@@ -61,7 +62,7 @@ async def suite(args):
     if stage in ("all", "synthetic"):
         await run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests")
         await run("node", HERE / "clocks.mjs")
-    if stage in ("all", "synthetic", "recovery"):
+    if stage in ("all", "synthetic", "recovery", "review"):
         await run(sys.executable, "-B", HERE / "media_cases.py")
         for channel in args.browsers:
             if stage != "recovery":
@@ -129,6 +130,6 @@ if __name__ == "__main__":
         default=["chrome", "msedge"],
     )
     flags.add_argument(
-        "--only", choices=["all", "synthetic", "pilots", "recovery"], default="all"
+        "--only", choices=["all", "synthetic", "pilots", "recovery", "review"], default="all"
     )
     asyncio.run(suite(flags.parse_args()))

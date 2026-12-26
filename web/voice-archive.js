@@ -1,4 +1,4 @@
-// Local-only backup. A UTF-8 timing sheet and the original, unmodified files.
+// Portable and workspace saves share this format. A UTF-8 timing sheet and the original, unmodified files.
 // The first 8 bytes are ASCII "RSV2" followed by uint32le header length.
 import { records, audioDuration } from './audio-tools.js';
 import {
@@ -324,4 +324,118 @@ export function restoreDialog(sound) {
       entries,
     ),
   );
+}
+
+// Saving to the workspace is explicit. Browser-only projects retain their privacy.
+const blockBytes = 1024 * 1024;
+async function blockHash(blob) {
+  const data = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return Array.from(new Uint8Array(data), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export function studioAudio(sound) {
+  sound.p.pause();
+  const ctx = sound.context();
+  const ref = reference(sound);
+  const list = E('div', 'stack');
+  const status = hint('Looking for saved audio…');
+  status.setAttribute('role', 'status');
+  const save = btn('Save to Studio', () => run(upload), 'primary');
+  const active = () => status.isConnected && sound.current(ctx);
+  let working = false;
+  const canSave = sound.tracks.length > 0 && sound.app.cat.savePermission !== false;
+  save.disabled = true;
+
+  async function request(suffix = '', body) {
+    check(active(), 'Cut changed. Reopen Studio audio.');
+    const binary = body instanceof Blob;
+    const headers = { 'X-Review-Revision': ref.revision };
+    const options = { headers, cache: 'no-store' };
+    if (body !== undefined) {
+      options.method = 'POST';
+      headers['Content-Type'] = binary ? 'application/octet-stream' : 'application/json';
+      options.body = binary ? body : JSON.stringify(body);
+    }
+    const url = new URL('./api/audio/' + encodeURIComponent(ref.key) + suffix, document.baseURI);
+    const response = await fetch(url, options);
+    if (!response.ok) {
+      const reason = {
+        403: 'Your workspace role does not allow this operation.',
+        409: 'The edition changed. Reopen the cut.',
+        507: 'Studio storage is low. Free space before retrying.',
+      };
+      throw Error(reason[response.status] || 'Audio verification or transfer failed. Keep your originals and retry.');
+    }
+    return suffix && !body ? response.blob() : response.json();
+  }
+  async function upload() {
+    status.textContent = 'Checking original files…';
+    const bundle = await makeArchive(ref, sound.tracks);
+    check(bundle.size <= 1024 * blockBytes, 'For more than 1 GiB, use the portable audio export.');
+    const block = (n) => bundle.slice(n * blockBytes, (n + 1) * blockBytes);
+    const hashes = [];
+    for (let i = 0; i * blockBytes < bundle.size; ++i) hashes.push(await blockHash(block(i)));
+    const metadata = { bytes: bundle.size, hashes };
+    const { id, missing } = await request('', { op: 'start', ...metadata });
+    for (const [index, n] of missing.entries()) {
+      status.textContent = 'Saving audio · ' + (index + 1) + ' of ' + missing.length;
+      await request('/' + id + '/' + n, block(n));
+    }
+    const result = await request('', { op: 'finish', ...metadata });
+    check(result.id === id, 'Check the saved version before leaving.');
+    status.textContent = 'Saved and verified in Studio · ' + result.tracks + (result.tracks === 1 ? ' track' : ' tracks');
+    await refresh();
+  }
+  async function restore(entry) {
+    const blocks = [];
+    for (const [i, hash] of entry.hashes.entries()) {
+      status.textContent = 'Checking audio · ' + (i + 1) + ' of ' + entry.hashes.length;
+      const block = await request('/' + entry.id + '/' + i);
+      check((await blockHash(block)) === hash, 'The saved audio failed verification.');
+      blocks.push(block);
+    }
+    const file = new File(blocks, 'studio.rsv', { type: 'application/octet-stream' });
+    check(file.size === entry.bytes, 'Incomplete Studio save.');
+    const backup = await decode([file]);
+    check(active(), 'Reopen the cut before restoring.');
+    const count = await restoreTracks(sound, ctx, backup, false);
+    if (active()) close();
+    toast(count ? 'Audio restored from Studio.' : 'Audio already present.');
+  }
+  async function refresh() {
+    const entries = await request();
+    if (!active()) return;
+    list.replaceChildren();
+    for (const entry of entries) {
+      const label = new Date(entry.created * 1000).toLocaleString();
+      const button = btn('Restore version', () => run(() => restore(entry)), 'control');
+      list.append(section(label, hint(entry.author + ' · ' + entry.tracks + (entry.tracks === 1 ? ' track · ' : ' tracks · ') + entry.id.slice(0, 8)), button));
+    }
+    if (!entries.length) status.textContent = 'No Studio saves for this edition.';
+    else if (status.textContent.startsWith('Looking')) status.textContent = 'Latest saves for this edition';
+  }
+  async function run(work) {
+    if (working) return;
+    working = true;
+    save.disabled = true;
+    try {
+      await work();
+    } catch (error) {
+      status.textContent = error.message + ' Your browser copy is unchanged.';
+    } finally {
+      working = false;
+      save.disabled = !canSave;
+    }
+  }
+  dialog(
+    'Studio audio',
+    section(
+      '',
+      hint('Save this cut’s takes, mix and timing to the workspace. People with access can restore them. Retry interrupted saves to resume.'),
+      ...(canSave ? [save] : []),
+      status,
+      list,
+    ),
+  );
+  run(refresh);
 }
