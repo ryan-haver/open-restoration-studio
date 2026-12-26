@@ -1,0 +1,52 @@
+groups:
+  - name: studio
+    interval: 1m
+    rules:
+      - alert: StudioWorkerDown
+        expr: studio_worker_up == 0
+        for: 2m
+        labels: {severity: critical, owner: platform}
+        annotations:
+          runbook: "docs/operations-alerts.md#studioworkerdown"
+      - alert: StudioQueueDelayed
+        expr: studio_oldest_wait_seconds > 900 and studio_queue_held == 0
+        for: 5m
+        labels: {severity: warning, owner: operations}
+        annotations:
+          runbook: "docs/operations-alerts.md#studioqueuedelayed"
+      - alert: StudioWorkerQuiet
+        expr: studio_seconds_since_progress > 1800
+        for: 5m
+        labels: {severity: warning, owner: operations}
+        annotations:
+          runbook: "docs/operations-alerts.md#studioworkerquiet"
+      - alert: StudioStorageLow
+        expr: studio_working_bytes_available < 10737418240
+        for: 2m
+        labels: {severity: critical, owner: storage}
+        annotations:
+          runbook: "docs/operations-alerts.md#studiostoragelow"
+      - alert: StudioBackupFailed
+        expr: studio_backup_failed == 1
+        for: 1m
+        labels: {severity: critical, owner: storage}
+        annotations:
+          runbook: "docs/operations-alerts.md#studiobackupfailed"
+      - alert: StudioBackupDue
+        expr: studio_latest_local_backup_age_seconds < 0 or studio_latest_local_backup_age_seconds > 86400
+        for: 5m
+        labels: {severity: warning, owner: storage}
+        annotations:
+          runbook: "docs/operations-alerts.md#studiobackupdue"
+      - alert: StudioJobFailures
+        expr: studio_failed_or_interrupted_jobs_24h > 0
+        for: 2m
+        labels: {severity: warning, owner: operations}
+        annotations:
+          runbook: "docs/operations-alerts.md#studiojobfailures"
+      - alert: StudioUnreachable
+        expr: up{job="studio"} == 0
+        for: 2m
+        labels: {severity: critical, owner: platform}
+        annotations:
+          runbook: "docs/operations-alerts.md#studiounreachable"

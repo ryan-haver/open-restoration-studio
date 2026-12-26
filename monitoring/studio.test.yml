@@ -1,0 +1,96 @@
+rule_files: [studio.rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'studio_worker_up{job="studio"}'
+        values: '0x8 1x6'
+      - series: 'studio_oldest_wait_seconds{job="studio"}'
+        values: '901x8 1x6'
+      - series: 'studio_seconds_since_progress{job="studio"}'
+        values: '1801x8 0x6'
+      - series: 'studio_working_bytes_available{job="studio"}'
+        values: '500x8 20000000000x6'
+      - series: 'studio_backup_failed{job="studio"}'
+        values: '1x8 0x6'
+      - series: 'studio_latest_local_backup_age_seconds{job="studio"}'
+        values: '-1x8 3600x6'
+      - series: 'studio_failed_or_interrupted_jobs_24h{job="studio"}'
+        values: '2x8 0x6'
+      - series: 'up{job="studio"}'
+        values: '0x8 1x6'
+      - series: 'studio_queue_held{job="studio"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: StudioWorkerDown
+        exp_alerts:
+          - exp_labels: {job: studio, owner: platform, severity: critical}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studioworkerdown"
+      - eval_time: 11m
+        alertname: StudioWorkerDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioQueueDelayed
+        exp_alerts:
+          - exp_labels: {job: studio, owner: operations, severity: warning}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studioqueuedelayed"
+      - eval_time: 11m
+        alertname: StudioQueueDelayed
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioWorkerQuiet
+        exp_alerts:
+          - exp_labels: {job: studio, owner: operations, severity: warning}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studioworkerquiet"
+      - eval_time: 11m
+        alertname: StudioWorkerQuiet
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioStorageLow
+        exp_alerts:
+          - exp_labels: {job: studio, owner: storage, severity: critical}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studiostoragelow"
+      - eval_time: 11m
+        alertname: StudioStorageLow
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioBackupFailed
+        exp_alerts:
+          - exp_labels: {job: studio, owner: storage, severity: critical}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studiobackupfailed"
+      - eval_time: 11m
+        alertname: StudioBackupFailed
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioBackupDue
+        exp_alerts:
+          - exp_labels: {job: studio, owner: storage, severity: warning}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studiobackupdue"
+      - eval_time: 11m
+        alertname: StudioBackupDue
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioJobFailures
+        exp_alerts:
+          - exp_labels: {job: studio, owner: operations, severity: warning}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studiojobfailures"
+      - eval_time: 11m
+        alertname: StudioJobFailures
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StudioUnreachable
+        exp_alerts:
+          - exp_labels: {job: studio, owner: platform, severity: critical}
+            exp_annotations:
+              runbook: "docs/operations-alerts.md#studiounreachable"
+      - eval_time: 11m
+        alertname: StudioUnreachable
+        exp_alerts: []

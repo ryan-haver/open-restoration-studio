@@ -53,6 +53,8 @@ jobs:
       - name: Extended picture, dialogue and routing recovery
         if: matrix.group == 'media'
         run: |
+          sudo apt-get install -y --no-install-recommends prometheus
+          (cd monitoring && promtool check rules studio.rules.yml && promtool test rules studio.test.yml)
           for case in picture dialogue routing; do
             python -B "tests/${case}_cases.py" --out "$RUNNER_TEMP/$case"
             test -s "$RUNNER_TEMP/$case/passed.json"
@@ -67,6 +69,7 @@ jobs:
           docker buildx create --use --driver docker-container
           bash tests/build-images.sh
           python -B tests/containers.py "$RUNNER_TEMP/evidence"
+          python -B tests/cluster.py "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: studio-${{ matrix.group }}-${{ github.sha }}
@@ -95,6 +98,7 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" '.passed and .suite and .source.clean and .source.commit==$sha' checkout.json
           test "$(cat media.commit)" = "$GITHUB_SHA"
           jq -e '.projects.coldRestore and .studio.recreated' containers.json
+          jq -e '.projects.templateRollback and .studio.templateRollback' cluster.json
           sha256sum *.json media.commit > ../subjects.txt
           for role in studio projects; do
             jq -e --arg sha "$GITHUB_SHA" --arg role "$role" '.commit==$sha and .role==$role and (.digest | test("^sha256:[a-f0-9]{64}$"))' "$role.json"

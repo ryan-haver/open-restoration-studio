@@ -255,6 +255,12 @@ def tree_case(crash, encoder=False):
         else:
             raise AssertionError("Descendant survived")
         if not crash:
+            # A process may exit before the init process reaps its entire group.
+            # Use the same upper bound as the production runner.
+            for _ in range(50):
+                if tree.empty():
+                    break
+                time.sleep(0.1)
             assert tree.empty()
     finally:
         if proc.poll() is None:
