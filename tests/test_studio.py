@@ -52,6 +52,24 @@ def fixture(lib):
 
 
 class TestAudioClock(unittest.TestCase):
+    def test_fractional_average_requires_every_frame(self):
+        from fractions import Fraction
+
+        with patch.object(
+            sys, "path", [str(Path(__file__).resolve().parents[1] / "tools"), *sys.path]
+        ):
+            from import_cut import verified_rate
+        pts = [round(i * 1001 / 24000, 3) for i in range(192)]
+        for probe in [
+            {"avg_frame_rate": "2397/100", "r_frame_rate": "24000/1001"},
+            {"avg_frame_rate": "0/0", "r_frame_rate": "24000/1001"},
+            {"avg_frame_rate": "2398/100"},
+        ]:
+            self.assertEqual(verified_rate(probe, pts), Fraction(24000, 1001))
+            self.assertRaisesRegex(
+                ValueError, "discontinuous", verified_rate, probe, pts[:72] + pts[73:]
+            )
+
     def test_invalid_start_is_distinct_from_end_error(self):
         with patch.object(
             sys, "path", [str(Path(__file__).resolve().parents[1] / "tools"), *sys.path]

@@ -60,6 +60,39 @@ def captions(path, key, origin, duration):
     return rows
 
 
+def verified_rate(video, pts):
+    """Some Matroska probes estimate the average from rounded packet durations."""
+    candidates = []
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        try:
+            rate = Fraction(video[key])
+        except (KeyError, ValueError, ZeroDivisionError):
+            continue
+        if 1 <= rate <= 120 and rate not in candidates:
+            candidates.append(rate)
+    ensure(candidates, "Invalid input frame rate")
+    # Consider a broadcast rate only when the probe already indicates it.
+    # Every decoded timestamp must still land on the same grid.
+    for n in (24000, 30000, 60000, 120000):
+        standard = Fraction(n, 1001)
+        if standard not in candidates and any(
+            abs(r / standard - 1) < Fraction(1, 2000) for r in candidates
+        ):
+            candidates.append(standard)
+
+    def deviation(rate):
+        interval = 1 / float(rate)
+        return max((abs(t - pts[0] - i * interval), i) for i, t in enumerate(pts))
+
+    fps = min(candidates, key=lambda rate: deviation(rate)[0])
+    error, index = deviation(fps)
+    ensure(
+        error < 0.0011,
+        f"Variable or discontinuous clock near frame {index}. Reconcile the cut before import.",
+    )
+    return fps
+
+
 def inspect(path, reference=False):
     probe = json.loads(
         run("ffprobe", "-v", "error", "-show_streams", "-of", "json", path)
@@ -71,8 +104,6 @@ def inspect(path, reference=False):
         video.get("field_order", "unknown") in ("unknown", "progressive"),
         "Confirm cadence and prepare a progressive review source first.",
     )
-    fps = Fraction(video["avg_frame_rate"])
-    ensure(1 <= fps <= 120, "Invalid input frame rate")
     sar = video.get("sample_aspect_ratio", "1:1")
     if sar in ("N/A", "0:1"):
         sar = "1:1"
@@ -92,14 +123,14 @@ def inspect(path, reference=False):
             path,
         )
     )["frames"]
-    start = float(frames[0]["best_effort_timestamp_time"])
-    for n, f in enumerate(frames):
-        ensure(not f.get("interlaced_frame"), "Field motion needs a source decision")
-        ensure(
-            abs(float(f["best_effort_timestamp_time"]) - start - n / float(fps))
-            < 0.0011,
-            f"Variable or discontinuous clock near frame {n}. Reconcile the cut before import.",
-        )
+    ensure(frames, "No decoded picture to verify.")
+    ensure(
+        not any(f.get("interlaced_frame") for f in frames),
+        "Field motion needs a source decision",
+    )
+    pts = [float(f["best_effort_timestamp_time"]) for f in frames]
+    start = pts[0]
+    fps = verified_rate(video, pts)
     a0 = float(audio.get("start_time", start)) if audio else start
     ensure(
         not reference or min(start, a0) >= -0.001,

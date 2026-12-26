@@ -227,6 +227,12 @@ def board(root, inbox, hosts, stop=None, config=None):
 
     measuring = asyncio.Lock()
 
+    @routes.get("/v1/audit")
+    async def audit(req):
+        after = int(req.query.get("after","0"))
+        require(0 <= after <= 2**63 - 1, "Choose a valid audit cursor.")
+        return web.json_response(operations.audit(store,after))
+
     @routes.get("/v1/metrics")
     async def metrics(req):
         sample = operations.measure(store, runner, maintenance)

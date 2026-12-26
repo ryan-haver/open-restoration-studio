@@ -129,6 +129,9 @@ export async function workerCheck() {
     'Working space': bytes(b.available),
     ...(sample.health ? {
       'Oldest queued job': sample.health.queued_jobs ? Math.ceil(sample.health.oldest_wait_seconds / 60) + ' min' : 'Queue empty',
+      'Completed · 24h': sample.health.completed_jobs_24h,
+      ...(sample.health.active_jobs ? { 'Last progress': sample.health.seconds_since_progress + 's ago' } : {}),
+      ...(sample.health.gpu_sampled_peak_bytes > 0 ? { 'GPU 0 sampled peak': bytes(sample.health.gpu_sampled_peak_bytes) } : {}),
       'Failed or interrupted · 24h': sample.health.failed_or_interrupted_jobs_24h,
       'Latest local backup': sample.health.latest_local_backup_age_seconds < 0
         ? 'No local receipt'

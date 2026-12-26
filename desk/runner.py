@@ -7,6 +7,9 @@ import os
 import signal
 import subprocess
 import sys
+import time
+
+from . import operations
 
 from .core import APP, Problem, read, record, require, safe, digest
 
@@ -125,6 +128,8 @@ class Runner:
         self.stopping = False
         self.fault = None
         self.task = None
+        self.last_progress = None
+        self.gpu_peak = -1
         self.process = None
         self.tree = None
 
@@ -148,8 +153,20 @@ class Runner:
                 if j is None:
                     await self.wake.wait()
                     continue
+                self.last_progress = time.monotonic()
+                self.gpu_peak = -1
+                stage = j["kind"]
+                trace = j["id"]
+                start = self.last_progress
+                operations.event("started", trace=trace, stage=stage)
                 await self.execute(j)
+                operations.event("finished", trace=trace, stage=stage,
+                                 state=self.store.job(trace)["state"],
+                                 seconds=round(time.monotonic()-start,3),
+                                 gpuPeakBytes=self.gpu_peak)
+                self.last_progress = None
         except Exception:
+            operations.event("queue_fault")
             self.fault = (
                 "Queue stopped unexpectedly. Check storage and restart the desk."
             )
@@ -160,6 +177,7 @@ class Runner:
         attempt = safe(st.root, "attempts", j["id"])
         tree = None
         proc = None
+        sample = None
         state = "failed"
         detail = "Could not start the local worker. Check the installation."
         result = None
@@ -172,6 +190,7 @@ class Runner:
             record(attempt / "input.json", spec)
             tree = Tree()
             env = os.environ.copy()
+            env.pop("STUDIO_TEAM_FILE", None)
             env.update(
                 PYTHONUNBUFFERED="1",
                 HF_HUB_OFFLINE="1",
@@ -209,7 +228,14 @@ class Runner:
                 proc.stdin.write(tree.start_signal())
                 await proc.stdin.drain()
                 prior = None
+                next_sample = 0
                 while proc.returncode is None:
+                    if sample and sample.done():
+                        self.gpu_peak = max(self.gpu_peak, sample.result())
+                        sample = None
+                    if self.config.get("providers") and not sample and time.monotonic() >= next_sample:
+                        next_sample = time.monotonic() + 5
+                        sample = asyncio.create_task(asyncio.to_thread(operations.gpu_used))
                     if self.stopping or st.job(j["id"])["state"] == "stopping":
                         tree.kill()
                         state = "interrupted" if self.stopping else "cancelled"
@@ -226,6 +252,7 @@ class Runner:
                                     j, proc.pid, update["step"], update["percent"]
                                 )
                                 prior = update
+                                self.last_progress = time.monotonic()
                     try:
                         await asyncio.wait_for(proc.wait(), timeout=0.24)
                     except asyncio.TimeoutError:
@@ -280,6 +307,8 @@ class Runner:
                     tree.close()
                 self.tree = None
                 self.process = None
+        if sample:
+            self.gpu_peak = max(self.gpu_peak, await sample)
         try:
             st.finish(j, state, detail, result, transient=transient)
         except (OSError, ValueError):

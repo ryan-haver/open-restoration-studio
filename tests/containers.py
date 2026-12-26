@@ -77,12 +77,10 @@ def check(role, sha, image, expected, root):
             role,
             "python",
             "-B",
-            "/tmp/client.py",
+            "-c",
+            (APP / "tests/container_client.py").read_text(encoding="utf8"),
             *args,
         )
-
-    def copy(container):
-        run("docker", "cp", "tests/container_client.py", container + ":/tmp/client.py")
 
     def request(path, note=None):
         host = compose("port", role, "8776").decode().strip()
@@ -125,14 +123,12 @@ def check(role, sha, image, expected, root):
             notes = request("/api/notes")
             assert len(notes) == 1 and notes[0]["text"] == "Generated"
             return {"recreated": True, "verifiedNotes": 1}
-        copy(first)
         evidence = json.loads(client("produce"))
         bundle = root / "proof.zip"
-        run("docker", "cp", first + ":/tmp/proof.zip", str(bundle))
+        bundle.write_bytes(compose("exec", "-T", role, "cat", "/tmp/proof.zip"))
         bundle.chmod(0o644)
         second = up()
         assert second != first
-        copy(second)
         client("reopen", evidence["key"], evidence["master"])
         # An independent container sees only the transfer bundle and the test driver.
         restored = run(

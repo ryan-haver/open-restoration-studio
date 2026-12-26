@@ -160,6 +160,77 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
             finally:
                 studio_access.CURRENT.reset(token)
 
+    async def test_gateway_revocation_and_restart_free_rotation(self):
+        for client, route in [(self.client, "/v1/desk"), (self.review, "/api/catalog")]:
+            self.assertEqual(
+                (
+                    await client.get(route, headers=self.headers("reader", client))
+                ).status,
+                200,
+            )
+        config = json.loads(self.policy.read_bytes())
+        del config["members"]["reader"]
+        self.policy.write_text(json.dumps(config))
+        for client, route in [(self.client, "/v1/desk"), (self.review, "/api/catalog")]:
+            self.assertEqual(
+                (
+                    await client.get(route, headers=self.headers("reader", client))
+                ).status,
+                403,
+            )
+        self.policy.write_text("{")
+        for client in (self.client, self.review):
+            self.assertEqual((await client.get("/readyz")).status, 503)
+            self.assertEqual((await client.get("/healthz")).status, 200)
+        config["gatewayKey"] = secrets.token_urlsafe(48)
+        self.policy.write_text(json.dumps(config))
+        self.assertEqual(
+            (await self.client.get("/v1/desk", headers=self.headers("writer"))).status,
+            403,
+        )
+        self.key = config["gatewayKey"]
+        self.assertEqual(
+            (await self.client.get("/v1/desk", headers=self.headers("writer"))).status,
+            200,
+        )
+
+    async def test_admin_audit_pagination_and_release_withdrawal(self):
+        c = self.client
+        st = self.store
+        person = studio_access.CURRENT.set({"role": "editor", "id": "writer"})
+        try:
+            p = st.project(dict(name="Private name", language="English", mode="manual"))
+            e = st.episode(p["id"], {"name": "Private cut"})
+            with st.db:
+                e["signatures"]["release"] = {"file": "a" * 64}
+                st.update(
+                    e, "release", {"file": "a" * 64, "playback": "Private studio"}
+                )
+                e["signatures"].clear()
+                st.update(e, "cues", {"en": "Private subtitle"})
+                for _ in range(199):
+                    st.record(e, "queued", {})
+        finally:
+            studio_access.CURRENT.reset(person)
+        self.assertEqual(
+            (await c.get("/v1/audit", headers=self.headers("writer"))).status, 403
+        )
+        a = self.headers("ops")
+        first = await (await c.get("/v1/audit", headers=a)).json()
+        self.assertNotIn("Private", json.dumps(first))
+        self.assertTrue(first["more"])
+        self.assertEqual(first["events"][2]["transition"]["revoked"], "a" * 64)
+        self.assertEqual(first["events"][1]["actor"]["id"], "writer")
+        more = await (
+            await c.get("/v1/audit?after=" + str(first["next"]), headers=a)
+        ).json()
+        self.assertEqual(len(more["events"]), 2)
+        self.assertFalse(more["more"])
+        self.assertIn(
+            "studio_revoked_releases_24h 1",
+            await (await c.get("/v1/metrics", headers=a)).text(),
+        )
+
     async def test_notes_follow_verified_subject(self):
         c = self.review
         self.assertEqual((await c.get("/api/catalog")).status, 403)

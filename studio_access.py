@@ -15,10 +15,7 @@ ROLES = {"admin", "editor", "reviewer", "approver", "viewer"}
 SUBJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]{0,63}")
 
 
-def policy():
-    if "STUDIO_TEAM_FILE" not in os.environ:
-        return None
-    file = Path(os.environ["STUDIO_TEAM_FILE"])
+def policy(file):
     try:
         if file.is_absolute() and file.is_file() and file.stat().st_size < 1024 * 1024:
             data = json.loads(file.read_bytes())
@@ -56,6 +53,7 @@ def permission(req, role):
         "/v1/quit",
         "/api/quit",
         "/v1/storage",
+        "/v1/audit",
     }:
         return role == "admin"
     if req.method in {"GET", "HEAD"}:
@@ -70,13 +68,23 @@ def permission(req, role):
 
 
 def middleware():
-    team = policy()
+    source = os.environ.get("STUDIO_TEAM_FILE")
+    file = Path(source) if source is not None else None
+    if file is not None:
+        policy(file)  # Fail startup even before the first authenticated request.
 
     @web.middleware
     async def access(req, handler):
-        if not team or req.path in {"/healthz", "/readyz"}:
+        if file is None or req.path == "/healthz":
             return await handler(req)
-        key, members = team
+        try:
+            key, members = policy(file)
+        except ValueError:
+            raise web.HTTPServiceUnavailable(
+                text="Workspace membership unavailable."
+            ) from None
+        if req.path == "/readyz":
+            return await handler(req)
         names = req.headers.getall("X-Studio-User", [])
         keys = req.headers.getall("X-Studio-Gateway", [])
         if (

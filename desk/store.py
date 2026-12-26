@@ -294,6 +294,14 @@ class Store:
     def update(self, ep, event, receipt):
         routing.changed(self, ep)
         rev = ep["rev"]
+        before = self.data("episodes", ep["id"])["signatures"].get("release")
+        after = ep["signatures"].get("release")
+        transition = {"previousRevision": rev, "revision": rev+1}
+        if before and before != after:
+            transition["revoked"] = before.get("file")
+        if after:
+            transition["approved"] = after["file"]
+        receipt = (receipt if isinstance(receipt, dict) else {"data":receipt}) | {"_transition":transition}
         ep["rev"] += 1
         ep["changed"] = now()
         if (

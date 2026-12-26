@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from aiohttp import web
-from . import backup, routing, reuse
+from . import backup, routing, reuse, operations
 from .core import (
     Conflict,
     Problem,
@@ -84,6 +84,7 @@ class Maintenance:
                 notify,
             )
             record(safe(self.target, key + ".json"), receipt)
+            operations.event("backup_verified", trace=key, size=receipt["size"])
             self.state = dict(
                 message="Backup verified. Save it on an independent disk.", id=key
             )
@@ -94,6 +95,7 @@ class Maintenance:
                 else "Backup stopped. Check storage and referenced media, then start a new copy."
             )
             self.state = dict(message=msg, failed=True)
+            operations.event("backup_failed", trace=key)
 
     async def close(self):
         if self.task:
