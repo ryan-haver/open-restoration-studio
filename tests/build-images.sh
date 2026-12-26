@@ -7,7 +7,7 @@ for role in studio projects; do
   file=Dockerfile
   if [[ "$role" == projects ]]; then file=Dockerfile.projects; fi
   layout="$RUNNER_TEMP/$role-oci"
-  docker buildx build --platform linux/amd64 --file "$file" \
+  docker buildx build --platform linux/amd64 --tag "studio-$role:$GITHUB_SHA" --file "$file" \
     --build-arg "STUDIO_BUILD=$GITHUB_SHA" --build-arg "PYTHON_IMAGE=$base" \
     --sbom=true --provenance=mode=max --output "type=oci,tar=false,dest=$layout" .
   python -B tools/image_evidence.py "$layout" "$RUNNER_TEMP/evidence" "$role" "$GITHUB_SHA" "$base"
