@@ -17,10 +17,11 @@ from aiohttp.test_utils import TestServer
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent
 sys.path.insert(0, str(APP))
-from studio import Project, application, media_mounts, windows_disconnect
 
 
 async def server(library, outputs, tmp):
+    from studio import Project, application, media_mounts
+
     project = Project(library, media_mounts(library, outputs))
     service = TestServer(application(project, tmp, ["127.0.0.1"]), host="127.0.0.1")
     await service.start_server()
@@ -28,6 +29,8 @@ async def server(library, outputs, tmp):
 
 
 async def suite(args):
+    from studio import windows_disconnect
+
     if sys.platform == "win32":
         asyncio.get_running_loop().set_exception_handler(windows_disconnect)
     result = args.output.resolve()

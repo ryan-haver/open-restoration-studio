@@ -38,11 +38,52 @@ function progress(e, job) {
   return [ready ? 'review' : 'todo', label, e.route?.detail || label];
 }
 
-export function projection(board, project, filter = defaults()) {
+const emptyCounts = () => Object.fromEntries(Object.keys(choices).map((x) => [x, 0]));
+
+// Progress percentages change frequently. Only changes affecting library
+// cards should replace the search field or a focused project link.
+export function libraryChanged(before, after) {
+  return before.projects.length !== after.projects.length ||
+    before.episodes.length !== after.episodes.length ||
+    before.jobs.length !== after.jobs.length ||
+    before.projects.some((p, i) => p.id !== after.projects[i].id) ||
+    before.episodes.some((e, i) => {
+      const next = after.episodes[i];
+      return e.id !== next.id || e.rev !== next.rev || e.route?.state !== next.route?.state ||
+        e.route?.blocked !== next.route?.blocked || e.route?.panel !== next.route?.panel ||
+        e.route?.detail !== next.route?.detail || e.versions.master !== next.versions.master;
+    }) ||
+    before.jobs.some((j, i) => j.id !== after.jobs[i].id || j.state !== after.jobs[i].state);
+}
+
+function latestJobs(board) {
   const jobs = new Map();
   // The board is ordered by newest job and includes all active jobs.
   for (const job of board.jobs) if (!jobs.has(job.episode) || active(job)) jobs.set(job.episode, job);
-  const counts = Object.fromEntries(Object.keys(choices).map((x) => [x, 0]));
+  return jobs;
+}
+
+// Build the library totals in one pass without creating row models for every card.
+export function projectCounts(board) {
+  const jobs = latestJobs(board);
+  const projects = new Map(board.projects.map(({ id }) => [id, emptyCounts()]));
+  for (const e of board.episodes) {
+    const counts = projects.get(e.project);
+    if (!counts) continue;
+    const [group] = progress(e, jobs.get(e.id));
+    counts.all++;
+    counts[group]++;
+  }
+  return projects;
+}
+
+export function projectSubtitle(project, count) {
+  return project.language + ' · ' + count + (count === 1 ? ' episode' : ' episodes');
+}
+
+export function projection(board, project, filter = defaults()) {
+  const jobs = latestJobs(board);
+  const counts = emptyCounts();
   const term = normalized(filter.term);
   const rows = [];
   for (const e of board.episodes) {
@@ -146,7 +187,13 @@ export function refreshSeries() {
   const id = root.dataset.project;
   const data = projection(state.desk, id, filters.get(id));
   const list = $('#episodeCards');
-  if (!!$('#findEpisodes') !== data.counts.all > 1) {
+  const subtitle = $('#main .heading p');
+  const project = state.desk.projects.find(item => item.id === id);
+  if (subtitle && project) {
+    const text = projectSubtitle(project, data.counts.all);
+    if (subtitle.textContent !== text) subtitle.textContent = text;
+  }
+  if (!!$('#findEpisodes') !== (data.counts.all > 1)) {
     root.outerHTML = series(id);
     return;
   }

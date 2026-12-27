@@ -1,6 +1,6 @@
 import { openDialog, closeDialog, h, link, chip, next, state, button, modes, active, bytes } from './ui.js';
 import { lead, stepName } from './flow.js';
-import { projection } from './series.js';
+import { projectCounts } from './series.js';
 
 const glyphs = {
   folder: 'M3 6V4h7l2 3h9v12H3z M3 10h18',
@@ -36,7 +36,7 @@ function stats(b) {
   const n = b.jobs.filter(active).length;
   return `<div class="advanced-only metrics"><span>${b.projects.length} projects</span>
     <span>${b.episodes.length} episodes</span><span>${n} active jobs</span>
-    <span>${bytes(b.available)} free</span>${link('Inspect queue', '#activity', 'tight plain')}</div>`;
+    <span id="libraryFree">${bytes(b.available)} free</span>${link('Inspect queue', '#activity', 'tight plain')}</div>`;
 }
 function welcome(b) {
   const steps = [
@@ -59,13 +59,14 @@ function welcome(b) {
 export function home() {
   const b = state.desk;
   if (!b.projects.length) return welcome(b);
+  const totals = projectCounts(b);
   return `<div class="heading"><div><div class="kicker">Workspace</div><h1>Projects</h1></div>
     <div class="actions">${practice()}${start()}</div></div>
     ${stats(b)}${recent(b)}
     <div class="split library-bar"><h2>Project library</h2>
     <input type="search" id="findProjects" aria-label="Search projects by name or language" placeholder="Find a project or language" value="${h(query)}"></div>
     <div id="projectGrid" class="grid">${b.projects.map(p => {
-      const { counts } = projection(b, p.id);
+      const counts = totals.get(p.id);
       const count = counts.all;
       return `<a class="card project-card" data-search="${h(p.name + ' ' + p.language)}" href="#project/${h(p.id)}">
         <div class="split"><span class="tile">${icon('folder')}</span>${chip(modes[p.mode], 'neutral')}</div>

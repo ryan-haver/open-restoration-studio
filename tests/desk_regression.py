@@ -147,7 +147,8 @@ async def check_media(root):
     q.start()
     try:
         path = root / "assets" / "wide.mkv"
-        subprocess.run(
+        await asyncio.to_thread(
+            subprocess.run,
             [
                 "ffmpeg",
                 "-n",
@@ -202,27 +203,25 @@ async def check_media(root):
         meta = info(["-i", dest])
         assert meta["aspect"] == [16, 9] and meta["size"] == [854, 480]
         assert proof["clock"]["lead"] == 200
-        payload = (
-            subprocess.check_output(
-                [
-                    "ffmpeg",
-                    "-v",
-                    "error",
-                    "-copyts",
-                    "-i",
-                    dest,
-                    "-map",
-                    "0:s",
-                    "-c",
-                    "copy",
-                    "-f",
-                    "srt",
-                    "-",
-                ]
-            )
-            .decode("utf8")
-            .replace("\r", "")
+        raw_subtitles = await asyncio.to_thread(
+            subprocess.check_output,
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-copyts",
+                "-i",
+                dest,
+                "-map",
+                "0:s",
+                "-c",
+                "copy",
+                "-f",
+                "srt",
+                "-",
+            ],
         )
+        payload = raw_subtitles.decode("utf8").replace("\r", "")
         assert "00:00:00,400 --> 00:00:01,520\nA first line.\nA second line." in payload
         return dict(
             aspect=meta["aspect"],

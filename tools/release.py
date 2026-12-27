@@ -124,7 +124,7 @@ def render(text, image, source, base, identity, catalog=None, *, projects=False,
         marker = 'restoration-studio.local/catalog: ""'
         stamp = f'restoration-studio.local/catalog: "{catalog}"'
         expected = "restoration-studio:latest"
-    for marker, replacement in [
+    for token, replacement in [
         ("image: " + expected, "image: " + image),
         ("restoration-studio.local/build: local", f'restoration-studio.local/build: "{source}"'),
         (
@@ -137,10 +137,10 @@ def render(text, image, source, base, identity, catalog=None, *, projects=False,
         ),
     ]:
         require(
-            text.count(marker) == 1,
+            text.count(token) == 1,
             "Unexpected deployment template. Review before rendering.",
         )
-        text = text.replace(marker, replacement)
+        text = text.replace(token, replacement)
     if inbox_claim is not None:
         require(projects, "Only Projects can mount an inbox claim")
         text = with_inbox(text, inbox_claim)

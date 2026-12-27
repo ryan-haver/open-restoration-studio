@@ -1,6 +1,6 @@
 /** In-memory series fixture. No server, browser, user project or filesystem output. */
 import assert from 'node:assert/strict';
-import { projection, series, remaining } from '../desk/web/series.js';
+import { libraryChanged, projectCounts, projection, series, remaining } from '../desk/web/series.js';
 import { state } from '../desk/web/ui.js';
 
 const episodes = Array.from({ length: 78 }, (_, i) => ({
@@ -41,6 +41,18 @@ const board = {
     { episode: '7', kind: 'probe', rev: 2, state: 'failed' },
   ],
 };
+const library = { ...board, projects: [{ id: 'a' }, { id: 'b' }, { id: 'empty' }] };
+const changed = structuredClone(library);
+changed.jobs[0].progress = 59;
+assert.equal(libraryChanged(library, changed), false);
+changed.jobs[0].state = 'failed';
+assert.equal(libraryChanged(library, changed), true);
+changed.jobs[0].state = 'running';
+delete changed.episodes.find(e => e.id === '4').versions.master;
+assert.equal(libraryChanged(library, changed), true);
+const totals = projectCounts(library);
+for (const id of totals.keys()) assert.deepEqual(totals.get(id), projection(board, id).counts);
+assert.equal(totals.get('empty').all, 0);
 const find = (group = 'all', term = '', order = 'title') => projection(board, 'a', { group, term, order });
 assert.deepEqual(find().counts, { all: 78, attention: 3, working: 1, todo: 2, approved: 1, review: 71 });
 assert.deepEqual(

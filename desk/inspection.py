@@ -1,6 +1,7 @@
 """Edition-bound shot decisions. A sample and its render have separate evidence."""
 
 from bisect import bisect_right
+from itertools import pairwise
 
 from .core import fingerprint, now, number, one, require, text
 
@@ -32,7 +33,7 @@ def plan(ep, results):
     else:
         cuts = ref.get("suggested", [])
         boundaries = [0, *cuts, count]
-        spans = list(zip(boundaries, boundaries[1:]))
+        spans = list(pairwise(boundaries))
         basis = "suggested" if cuts else "continuous"
     rows = []
     prev = 0
@@ -101,7 +102,7 @@ def decision(ep, results, p):
             "Inspect all highlighted frames and confirm the shot in motion.",
         )
     reason_needed = bool(
-        markers or verdict == "repair" or old and old["verdict"] == "repair"
+        markers or verdict == "repair" or (old and old["verdict"] == "repair")
     )
     note = text(p.get("note", ""), 400, blank=True, lines=True)
     require(

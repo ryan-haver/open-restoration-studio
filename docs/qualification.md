@@ -10,7 +10,7 @@ The [workflow](../.github/workflows/qualification.yml) runs on pull requests and
 
 | Job | Checks | Evidence |
 | --- | --- | --- |
-| Checkout | Clean revision before and after, CPU tests without skips, frame clocks, worker containment and interruption, English, picture and dub delivery, Chrome journeys, Review recovery, Compose and Kubernetes contracts | checkout.json |
+| Checkout | Clean revision before and after, CPU tests without skips, six frame clocks, four frame alignment cases, shot replacement and lossless archive, manual mix and invalidation, worker containment and interruption, English, picture and dub delivery, Chrome journeys, Review recovery, Compose and Kubernetes contracts | checkout.json |
 | Media | Prometheus rules firing and recovery, progressive and interlaced charts, telecine, portrait, manual dialogue, three-episode queue and cold restore, separate approval and recall, a 25-minute 4∶3 PAL chart through the Review importer | media.commit, team-report.json and duration.json |
 | Images | Digest-pinned Linux amd64 base and hashed Python dependencies, OCI layer readback, [BuildKit](https://docs.docker.com/build/metadata/attestations/) SPDX and provenance for each platform manifest, both Compose services, independent snapshot restore, a fresh kind cluster | Per-role image, SPDX and provenance reports plus containers.json and cluster.json |
 

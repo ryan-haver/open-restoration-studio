@@ -274,7 +274,7 @@ def tree_case(crash, encoder=False):
 
 async def until(condition):
     async with asyncio.timeout(35):
-        while not condition():
+        while not condition():  # noqa: ASYNC110 - observe external worker and database state
             await asyncio.sleep(0.008)
 
 

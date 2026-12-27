@@ -263,7 +263,8 @@ async def exercise(root, cfg, name):
             assert len(origin["suggested"]) >= 2
             # Replace just the middle shot with a reviewed external edit.
             revised = root / "assets" / "artist.mkv"
-            subprocess.run(
+            await asyncio.to_thread(
+                subprocess.run,
                 [
                     "ffmpeg",
                     "-v",
@@ -311,7 +312,9 @@ async def exercise(root, cfg, name):
             updated = root / "editions" / e["versions"]["render"] / "picture.mkv"
             final = read(updated.parent / "picture.json")["shots"]
             assert numbers(updated) == ids and numbers(picture) == ids
-            assert [one["sha"] == two["sha"] for one, two in zip(first, final)] == [
+            assert [
+                one["sha"] == two["sha"] for one, two in zip(first, final, strict=True)
+            ] == [
                 True,
                 False,
                 True,

@@ -45,7 +45,9 @@ class Tree:
 
     def attach(self, pid):
         if os.name == "nt":
-            import win32api, win32con, win32job
+            import win32api
+            import win32con
+            import win32job
 
             handle = win32api.OpenProcess(
                 win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, pid
@@ -161,7 +163,7 @@ class Runner:
                 operations.event("started", trace=trace, stage=stage)
                 await self.execute(j)
                 operations.event("finished", trace=trace, stage=stage,
-                                 state=self.store.job(trace)["state"],
+                                 state=self.store.job_state(trace),
                                  seconds=round(time.monotonic()-start,3),
                                  gpuPeakBytes=self.gpu_peak)
                 self.last_progress = None
@@ -236,7 +238,7 @@ class Runner:
                     if self.config.get("providers") and not sample and time.monotonic() >= next_sample:
                         next_sample = time.monotonic() + 5
                         sample = asyncio.create_task(asyncio.to_thread(operations.gpu_used))
-                    if self.stopping or st.job(j["id"])["state"] == "stopping":
+                    if self.stopping or st.job_state(j["id"]) == "stopping":
                         tree.kill()
                         state = "interrupted" if self.stopping else "cancelled"
                         detail = (

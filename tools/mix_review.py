@@ -165,7 +165,9 @@ def main(source, voices, bed, dest, voice_db, bed_db):
         require(
             after[index] == rows, f"Packet timing or payload changed on stream {index}"
         )
-    for prior, copy in zip(streams["streams"], checked["streams"]):
+    for prior, copy in zip(
+        streams["streams"], checked["streams"][:original_count], strict=True
+    ):
         require(
             all(
                 prior[x] == copy[x] for x in ("codec_name", "codec_type", "disposition")

@@ -682,7 +682,7 @@ def application(project, state, hosts, shutdown=None):
         except (OSError, ValueError, sqlite3.Error):
             raise web.HTTPServiceUnavailable(
                 text="Check the mounted library and review storage."
-            )
+            ) from None
         return web.json_response(
             {
                 "ok": True,
@@ -747,7 +747,7 @@ def application(project, state, hosts, shutdown=None):
             ):
                 raise web.HTTPServiceUnavailable(text="The mounted movie changed.")
         except OSError:
-            raise web.HTTPServiceUnavailable(text="The mounted movie is missing.")
+            raise web.HTTPServiceUnavailable(text="The mounted movie is missing.") from None
         return serve_media(path)
 
     @routes.get("/api/frame/{cut}/{n}/{v}")

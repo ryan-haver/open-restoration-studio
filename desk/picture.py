@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from fractions import Fraction as F
+from itertools import pairwise
 from pathlib import Path
 import math
 import subprocess
@@ -572,7 +573,7 @@ def render(spec, out, report):
             parts
             and parts[0]["a"] == a
             and parts[-1]["b"] == b
-            and all(x["b"] == y["a"] for x, y in zip(parts, parts[1:])),
+            and all(x["b"] == y["a"] for x, y in pairwise(parts)),
             "Incomplete shot coverage.",
         )
         folder = safe(Path(spec["root"]), "shots", ep["id"])

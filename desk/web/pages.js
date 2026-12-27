@@ -29,7 +29,7 @@ import { picture, sourceOptions, clockMore } from './picture.js';
 import { english } from './language.js';
 import { voice } from './voice.js';
 import { availability, labels } from './guide.js';
-import { remaining, series } from './series.js';
+import { remaining, series, projectSubtitle } from './series.js';
 import { delivery } from './delivery.js';
 import { automation, lead, backups } from './flow.js';
 import { stepBar, icon, home } from './workspace.js';
@@ -43,7 +43,7 @@ export function project(id) {
     crumbs([['Projects', '#home'], [p.name]]) +
     pageHead(
       p.name,
-      p.language + ' · ' + eps.length + ' ' + (eps.length === 1 ? 'episode' : 'episodes'),
+      projectSubtitle(p, eps.length),
       button('Add from inbox', 'batch', id) + button('＋ Add episode', 'episode', id, 'primary'),
     ) +
     series(id)
@@ -81,13 +81,13 @@ export function retryCandidates(b) {
       : [];
   });
 }
-function recovery(b) {
+function recovery(b, projects) {
   const items = retryCandidates(b);
   if (!items.length) return '';
   const blocked = b.hold || b.fault || b.backup.busy;
   return `<section class="panel stack small"><h2>Review interrupted or failed jobs · ${items.length}</h2>
   <small>Check the cause before retrying. Only the latest attempt for the current settings appears here. ${b.paused ? 'Retries wait for Resume queue.' : ''}</small>
-  <div class="cues">${items.map(({ e, j }) => `<article class="stack small"><div class="split">${link(b.projects.find((p) => p.id === e.project).name + ' · ' + e.name + ' · ' + stages[j.kind], next(e, lead(e)), 'plain tight')}${blocked ? '' : button('Retry this stage', 'retry', j.id, 'tight')}</div><small>${h(j.detail)}</small></article>`).join('')}</div></section>`;
+  <div class="cues">${items.map(({ e, j }) => `<article class="stack small"><div class="split">${link(projects.get(e.project) + ' · ' + e.name + ' · ' + stages[j.kind], next(e, lead(e)), 'plain tight')}${blocked ? '' : button('Retry this stage', 'retry', j.id, 'tight')}</div><small>${h(j.detail)}</small></article>`).join('')}</div></section>`;
 }
 export async function workerCheck() {
   const sample = await api('capacity', {});
@@ -125,6 +125,8 @@ export async function workerCheck() {
 }
 export function activity() {
   const b = state.desk;
+  const episodes = new Map(b.episodes.map(e => [e.id, e]));
+  const projects = new Map(b.projects.map(p => [p.id, p.name]));
   return (
     pageHead(
       'Activity',
@@ -140,16 +142,16 @@ export function activity() {
               : button(b.paused ? 'Resume queue' : 'Pause queue', b.paused ? 'resume' : 'pause')),
     ) +
     (!b.team || b.team.role === "admin" ? backups(b) : "") +
-    recovery(b) +
+    recovery(b, projects) +
     (b.hold
       ? `<div class="panel stack"><h2>Check interrupted worker</h2><p>Restart the desk. Verify that the earlier job and its children have stopped, then confirm the device is available. Leave the lock file in place. The queue stays paused until you resume it.</p>${b.fault ? '' : button('Confirm worker stopped', 'acknowledge', b.hold)}</div>`
       : '') +
     `<div class="stack">${
       b.jobs
         .map((j) => {
-          const e = b.episodes.find((q) => q.id === j.episode);
+          const e = episodes.get(j.episode);
           const eta = remaining(j, b.serverTime);
-          return `<div class="panel stack small"><a href="${next(e, lead(e))}">${h(e.name)} · ${h(b.projects.find((p) => p.id === e.project).name)}</a>${progress(j)}${eta ? `<small>Current stage · ${h(eta)}</small>` : ''}<small>${h(new Date(j.queued).toLocaleString())}</small></div>`;
+          return `<div class="panel stack small"><a href="${next(e, lead(e))}">${h(e.name)} · ${h(projects.get(e.project))}</a>${progress(j)}${eta ? `<small>Current stage · ${h(eta)}</small>` : ''}<small>${h(new Date(j.queued).toLocaleString())}</small></div>`;
         })
         .join('') ||
       '<p class="panel">No jobs yet. When you analyze or render an episode, its progress will appear here.</p>'

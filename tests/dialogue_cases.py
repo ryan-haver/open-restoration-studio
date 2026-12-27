@@ -175,7 +175,10 @@ async def english(st, q, e, proof, use_models=False):
         )
         rejects(Problem, change, st, e, "adopt", kind="translation", job=task)
         e = change(st, e, "adopt", kind="translation", job=task, checked=True)
-        assert all(r["source"] == p["source"] for r, p in zip(e["draft"]["cues"], rows))
+        assert all(
+            r["source"] == p["source"]
+            for r, p in zip(e["draft"]["cues"], rows, strict=True)
+        )
     else:
         rejects(Problem, change, st, e, "draft", kind="translation")
     e = await checked(st, q, e, "language")
@@ -191,7 +194,9 @@ async def english(st, q, e, proof, use_models=False):
                 en=line, uncertain=False, speaker="Scout", direction="Quietly", dub=line
             )
             for r, line in zip(
-                rows, ["Master, are we leaving now?", "Let's leave tomorrow."]
+                rows,
+                ["Master, are we leaving now?", "Let's leave tomorrow."],
+                strict=True,
             )
         ],
     )

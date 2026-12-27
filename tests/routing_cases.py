@@ -287,7 +287,8 @@ async def round_trip(root, config=None):
             history.write_bytes(original)
         proof["changedHistoryDenied"] = True
         # Exercise an older release without the verification field on a disposable copy.
-        import json, sqlite3
+        import json
+        import sqlite3
         from contextlib import closing
 
         with closing(sqlite3.connect(restored / "production.sqlite3")) as db:
@@ -442,6 +443,7 @@ async def run_ai(root, config):
                 for row, msg in zip(
                     e["draft"]["cues"],
                     ["Master, shall we leave now?", "Let's leave tomorrow."],
+                    strict=True,
                 )
             ],
         )

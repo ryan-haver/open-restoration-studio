@@ -123,8 +123,7 @@ def view(st, ep, results):
         "SELECT id,result,kind,state FROM jobs WHERE episode=? AND kind='take' AND state='done' ORDER BY rowid DESC",
         ep["id"],
     ):
-        for t in cast.take_rows(row):
-            takes.append(t | {"job": row["id"]})
+        takes.extend(t | {"job": row["id"]} for t in cast.take_rows(row))
     d = ep["draft"]
     basis = {r["id"]: cast.line_basis(ep, r) for r in cast.spoken(d)}
     for take in takes:

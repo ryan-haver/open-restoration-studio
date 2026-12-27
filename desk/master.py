@@ -240,7 +240,9 @@ def inspect_streams(dest, d, origin):
         wanted.append(("subtitle", "eng", "English (styled)", 0))
     require(len(rows) == len(wanted), "Unexpected number of delivered streams.")
     picked = []
-    for index, (row, (kind, tag, title, default)) in enumerate(zip(rows, wanted)):
+    for index, (row, (kind, tag, title, default)) in enumerate(
+        zip(rows, wanted, strict=True)
+    ):
         tags = row.get("tags", {})
         require(
             row["codec_type"] == kind

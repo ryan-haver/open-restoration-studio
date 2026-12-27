@@ -154,7 +154,7 @@ if __name__ == "__main__":
             or getattr(exc, "winerror", None) in (32, 33)
         )
         record(attempt / "error.json", {"error": error[:350], "transient": transient})
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
     finally:
         if guard_id:
             os.write(guard_id[1], b"Q")

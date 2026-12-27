@@ -422,8 +422,8 @@ def prepare_reference(spec, out, report):
         )
     require(
         abs(src["audioDifferenceMs"]) <= 2
-        or d.get("tail") is True
-        and abs(src["audioDifferenceMs"]) <= 500,
+        or (d.get("tail") is True
+        and abs(src["audioDifferenceMs"]) <= 500),
         f"Sound ends {src['audioDifferenceMs']:+.2f} ms from picture. Review the tail before an explicit conform.",
     )
     reference = out / "reference.mkv"

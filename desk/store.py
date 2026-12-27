@@ -201,6 +201,9 @@ class Store:
             if interrupted.rowcount or self.sql("SELECT 1 FROM jobs WHERE state='queued'").fetchone():
                 self.sql("UPDATE settings SET value='1' WHERE id='paused'")
         self.guard = code()
+        # Single-writer episode edits advance rev. Cache only the compact
+        # presentation record, never a source draft, queue or approval decision.
+        self._cards = {}
 
     def sql(self, q, *values):
         return self.db.execute(q, values)
@@ -288,20 +291,35 @@ class Store:
         self.record(ep, "created", {"mode": parent["mode"]})
         return ep
 
-    def _current(self, record):
-        ep = normalize(record)
-        candidate = ep["versions"].get("master")
-        if candidate and not self.sql(
-            "SELECT 1 FROM jobs WHERE id=? AND episode=? AND kind='master' "
-            "AND state='done' AND json_extract(result,'$.masterSha256') IS NOT NULL",
-            candidate, ep["id"],
-        ).fetchone():
-            ep["versions"].pop("master", None)
-            ep["signatures"].pop("release", None)
-        return ep
+    def _batches(self, query, keys):
+        # Stay below SQLite's parameter limit even on large series libraries.
+        for start in range(0, len(keys), 500):
+            batch = keys[start : start + 500]
+            marks = ",".join("?" for _ in batch)
+            yield from self.sql(f"{query} IN ({marks})", *batch)
+
+    def _check_masters(self, episodes):
+        candidates = [
+            e["versions"]["master"] for e in episodes if e["versions"].get("master")
+        ]
+        valid = set(
+            map(
+                tuple,
+                self._batches(
+                    "SELECT id,episode FROM jobs WHERE kind='master' AND state='done' "
+                    "AND length(json_extract(result,'$.masterSha256')) > 0 AND id",
+                    candidates,
+                ),
+            )
+        )
+        for ep in episodes:
+            if (ep["versions"].get("master"), ep["id"]) not in valid:
+                ep["versions"].pop("master", None)
+                ep["signatures"].pop("release", None)
 
     def get(self, key, rev=None):
-        ep = self._current(self.data("episodes", key))
+        ep = normalize(self.data("episodes", key))
+        self._check_masters([ep])
         if rev is not None and (type(rev) is not int or ep["rev"] != rev):
             raise Conflict(
                 "This episode changed. Reload the new version before saving."
@@ -313,11 +331,35 @@ class Store:
         require(row, "Unknown job.")
         return dict(row)
 
+    def job_state(self, jid):
+        row = self.sql("SELECT state FROM jobs WHERE id=?", ident(jid)).fetchone()
+        require(row, "Unknown job.")
+        return row[0]
+
+    def result_rows(self, keys):
+        # History includes a full episode snapshot in each inputs column.
+        # Pollers and readback only need the status and the stage output.
+        yield from self._batches(
+            "SELECT id,episode,kind,state,result FROM jobs WHERE id",
+            [ident(key) for key in keys],
+        )
+
     def results(self, ep):
-        return {
-            stage: json.loads(self.job(k)["result"])
-            for stage, k in ep["versions"].items()
-        }
+        versions = ep["versions"]
+        results = {}
+        for row in self.result_rows(versions.values()):
+            require(
+                row["episode"] == ep["id"]
+                and row["state"] == "done"
+                and versions.get(row["kind"]) == row["id"],
+                "The stage does not match the current episode.",
+            )
+            results[row["kind"]] = json.loads(row["result"])
+        require(
+            len(results) == len(versions),
+            "Missing stage result. Check the episode history.",
+        )
+        return results
 
     def update(self, ep, event, receipt):
         routing.changed(self, ep)
@@ -746,25 +788,57 @@ class Store:
                 "UPDATE settings SET value=? WHERE id='paused'", "1" if value else "0"
             )
 
+    def _episode_cards(self):
+        index = list(
+            self.sql(
+                "SELECT e.id,e.rev,r.state,r.panel,r.detail,r.blocked FROM episodes e "
+                "LEFT JOIN routes r ON r.episode=e.id ORDER BY e.rowid DESC"
+            )
+        )
+        cache = self._cards if not self.db.in_transaction else {}
+        current = {}
+        missing = []
+        for row in index:
+            key = (row["id"], row["rev"])
+            if key in cache:
+                current[key] = cache[key]
+            else:
+                missing.append(row["id"])
+        for row in self._batches("SELECT data FROM episodes WHERE id", missing):
+            ep = normalize(json.loads(row[0]))
+            ep["goal"] = master.intent(ep["draft"])
+            ep["shotProgress"] = inspection.summary(ep)
+            ep.pop("inspections", None)
+            draft = ep.pop("draft")
+            ep.update(
+                mode=draft["mode"],
+                source=bool(draft["source"]),
+                confirmed=draft["confirmed"],
+            )
+            current[ep["id"], ep["rev"]] = encode(ep)
+
+        items = []
+        for key, rev, state, panel, detail, blocked in index:
+            card = json.loads(current[key, rev])
+            card["route"] = (
+                dict(state=state, panel=panel, detail=detail, blocked=blocked)
+                if state is not None
+                else None
+            )
+            items.append(card)
+        # Never retain rolled-back records. Reads always recheck the live job
+        # evidence, even if the episode revision itself did not change.
+        if not self.db.in_transaction:
+            self._cards = current
+        self._check_masters(items)
+        return items
+
     def overview(self):
         projects = [
             json.loads(r[0])
             for r in self.sql("SELECT data FROM projects ORDER BY rowid DESC")
         ]
-        items = []
-        for row in self.sql("SELECT data FROM episodes ORDER BY rowid DESC"):
-            ep = self._current(json.loads(row[0]))
-            ep["route"] = routing.status(self, ep["id"])
-            ep["goal"] = master.intent(ep["draft"])
-            ep["shotProgress"] = inspection.summary(ep)
-            ep.pop("inspections", None)
-            d = ep.pop("draft")
-            items.append(
-                ep
-                | dict(
-                    mode=d["mode"], source=bool(d["source"]), confirmed=d["confirmed"]
-                )
-            )
+        items = self._episode_cards()
         jobs = [
             dict(r)
             for r in self.sql(

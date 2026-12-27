@@ -153,7 +153,7 @@ def assess(ref, clock, a, b, seg, source_size, areas):
     scanned = 0
 
     def flag(tag, risk, frame, x, y, width, height, kind):
-        if risk <= 0 or tag in worst and risk <= worst[tag]["score"]:
+        if risk <= 0 or (tag in worst and risk <= worst[tag]["score"]):
             return
         worst[tag] = dict(
             frame=frame,
@@ -161,7 +161,7 @@ def assess(ref, clock, a, b, seg, source_size, areas):
             y=int(y),
             w=width,
             h=height,
-            score=round(float(risk), 3),
+            score=float(risk),
             kind=kind,
         )
 
@@ -189,10 +189,10 @@ def assess(ref, clock, a, b, seg, source_size, areas):
             delta = np.abs(x - y)
             flag("frame", float(delta.mean()) / 255, i, 0, 0, w, h, "image change")
             for j, r in enumerate(areas):
-                l, t = r["x"], r["y"]
+                x0, y0 = r["x"], r["y"]
                 rw, rh = r["w"], r["h"]
-                err = delta[t : t + rh, l : l + rw]
-                flag(j, float(err.mean()) / 255, i, l, t, rw, rh, "protected detail")
+                err = delta[y0 : y0 + rh, x0 : x0 + rw]
+                flag(j, float(err.mean()) / 255, i, x0, y0, rw, rh, "protected detail")
             scanned += 1
     require(scanned == count, "Incomplete detail check.")
     limits = {"fine lines": 0.24, "image change": 0.055, "protected detail": 0.033}

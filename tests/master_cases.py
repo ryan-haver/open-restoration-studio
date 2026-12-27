@@ -1,7 +1,9 @@
 """Build independent delivery variants and read every stream back after mux."""
 
 from __future__ import annotations
-import argparse, asyncio, subprocess
+import argparse
+import asyncio
+import subprocess
 from pathlib import Path
 from desk import master
 from desk.core import Problem, digest, record

@@ -56,9 +56,20 @@ class CheckoutGate(unittest.TestCase):
 
     def test_suite_requires_complete_evidence(self):
         groups = [label for label, _, _ in runner.checks(["chrome"], True, True)]
-        self.assertEqual(len(groups), 12)
+        self.assertEqual(len(groups), 14)
+        self.assertIn("picture_cases", groups)
+        self.assertIn("dialogue_cases", groups)
         self.assertIn("chrome-review", groups)
         for row in [
+            {"test": "clock", "frameRates": 5},
+            {"test": "picture_alignment", "modes": ["film"]},
+            {"test": "picture_cases", "verifiedFrames": 200, "reusedNeighbors": False},
+            {
+                "test": "dialogue_cases",
+                "manual": True,
+                "unresolvedStopped": True,
+                "invalidated": False,
+            },
             {"test": "unit", "ran": 20, "skipped": 1, "expectedFailures": 0},
             {"test": "master_cases", "outputs": ["picture", "english"]},
             {"test": "chrome-projects", "layouts": 0, "journeys": 4, "errors": 0},

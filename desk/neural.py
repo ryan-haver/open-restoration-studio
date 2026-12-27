@@ -44,9 +44,9 @@ def run(weights, w, h, tw, th):
             result = np.empty((4 * h, 4 * w, 3), np.uint8)
             for y in range(0, h, tile):
                 for x in range(0, w, tile):
-                    t, l = max(0, y - halo), max(0, x - halo)
-                    b, r = min(h, y + tile), min(w, x + tile)
-                    sample = source[t : b + halo, l : r + halo].copy()
+                    top, left = max(0, y - halo), max(0, x - halo)
+                    bottom, right = min(h, y + tile), min(w, x + tile)
+                    sample = source[top : bottom + halo, left : right + halo].copy()
                     tensor = (
                         torch.from_numpy(sample)
                         .permute(2, 0, 1)
@@ -56,9 +56,10 @@ def run(weights, w, h, tw, th):
                     )
                     enhanced = model(tensor)[0].permute(1, 2, 0)
                     selected = enhanced[
-                        (y - t) * 4 : (b - t) * 4, (x - l) * 4 : (r - l) * 4
+                        (y - top) * 4 : (bottom - top) * 4,
+                        (x - left) * 4 : (right - left) * 4,
                     ]
-                    result[y * 4 : b * 4, x * 4 : r * 4] = (
+                    result[y * 4 : bottom * 4, x * 4 : right * 4] = (
                         selected.clamp_(0, 1).mul_(255).round_().byte().cpu().numpy()
                     )
             output = cv2.resize(

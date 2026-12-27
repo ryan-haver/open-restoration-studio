@@ -33,7 +33,7 @@ import { initVoice, refreshVoice } from './voice.js';
 import { initDelivery } from './delivery.js';
 import { initFlow, lead } from './flow.js';
 import { guide } from './guide.js';
-import { refreshSeries, initSeries } from './series.js';
+import { libraryChanged, refreshSeries, initSeries } from './series.js';
 import { capturing } from './capture.js';
 let path = '',
   token = 0,
@@ -98,15 +98,24 @@ async function tick() {
     const data = await api('desk');
     if (serial !== token) return;
     if (state.busy || menu().open || capturing()) return schedule();
-    const changed = ['projects', 'episodes', 'jobs', 'paused', 'hold', 'fault', 'team', 'backup']
-      .some(k => JSON.stringify(state.desk[k]) !== JSON.stringify(data[k]));
+    const previous = state.desk;
     state.transient = false;
     state.desk = data;
     headers();
-    if (!changed && !state.pending && !data.jobs.some(active)) return schedule();
+    if (state.page === 'home' && !libraryChanged(previous, data)) {
+      const free = $('#libraryFree');
+      if (free && previous.available !== data.available) free.textContent = bytes(data.available) + ' free';
+      return schedule();
+    }
+    if (state.page === 'project' && previous.paused === data.paused &&
+        !data.jobs.some(active) && !libraryChanged(previous, data)) return schedule();
     if (state.page === 'activity') {
+      const markup = activity();
+      const main = $('#main');
+      if (main.lastActivity === markup) return schedule();
       const current = document.activeElement;
-      $('#main').innerHTML = activity();
+      main.innerHTML = markup;
+      main.lastActivity = markup;
       if (current && !current.isConnected) {
         const replacement = el('#main a,#main button').find(node => current.matches('a')
           ? current.href === node.href
@@ -121,29 +130,33 @@ async function tick() {
         (old && (!job || !active(job) || job.id !== old.id)) ||
         (now &&
           (now.rev !== state.ep.rev ||
+            now.versions.master !== state.ep.versions.master ||
             now.route?.state !== state.ep.route?.state ||
             now.route?.detail !== state.ep.route?.detail)) ||
-        (!old && job && active(job))
+        (!old && job && (active(job) || job.id !== state.ep.jobs[0]?.id || job.state !== state.ep.jobs[0]?.state))
       ) {
         if ($('[data-edited]')) {
           if (!state.pending) toast('The job changed. Save your draft before refreshing.');
           state.pending = true;
         } else {
-          await render(true);
+          await render(true, data);
           return;
         }
       } else if (job && active(job) && $('#busy')) $('#busy').innerHTML = jobBox(job);
     } else if (state.page === 'project') refreshSeries();
-    else if (state.page !== 'activity' && changed) {
-      const field = $('#findProjects');
-      const returnFocus = field && field === document.activeElement;
-      const query = field?.value;
-      await render(true);
-      if (query && $('#findProjects')) {
-        $('#findProjects').value = query;
-        filterProjects();
+    else if (state.page === 'home') {
+      const focused = document.activeElement;
+      const selection = focused?.id === 'findProjects' && [focused.selectionStart, focused.selectionEnd];
+      await render(true, data);
+      if (selection) {
+        $('#findProjects')?.focus({ preventScroll: true });
+        $('#findProjects')?.setSelectionRange(...selection);
+      } else if (focused && !focused.isConnected) {
+        const match = el('#main a,#main button').find(node => focused.href
+          ? node.href === focused.href
+          : focused.dataset.act && focused.dataset.act === node.dataset.act);
+        (match || $('#main')).focus({ preventScroll: true });
       }
-      if (returnFocus) $('#findProjects')?.focus({ preventScroll: true });
     }
   } catch (err) {
     state.transient = true;
@@ -151,11 +164,11 @@ async function tick() {
   }
   schedule();
 }
-async function render(background = false) {
+async function render(background = false, board = null) {
   const s = ++token;
   clearTimeout(ticker);
   const [page, id, panel] = location.hash.slice(1).split('/');
-  const b = await api('desk');
+  const b = board ?? await api('desk');
   if (s !== token) return;
   const episodeData = page === 'episode' ? await api('episodes/' + id) : null;
   if (s !== token) return;
@@ -178,6 +191,7 @@ async function render(background = false) {
   else markup = home();
   headers();
   $('#main').innerHTML = markup;
+  $('#main').lastActivity = page === 'activity' ? markup : null;
   filterProjects();
   if (state.ep) remember(state.ep.id);
   refreshPicture();

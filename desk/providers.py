@@ -151,8 +151,8 @@ def available(cfg):
             and Path(cfg["device"]).is_dir()
             and (
                 not cfg["script"]
-                or (AI_HOME / cfg["script"]).is_file()
-                and digest(AI_HOME / cfg["script"]) == cfg["backend"]
+                or ((AI_HOME / cfg["script"]).is_file()
+                and digest(AI_HOME / cfg["script"]) == cfg["backend"])
             )
             and all(
                 Path(item["path"]).stat().st_size == item["size"]

@@ -22,7 +22,7 @@ from studio import Ledger, Project, application, snapshot
 
 
 class Workspace(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
+    def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
@@ -46,6 +46,8 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
         fixture(self.library)
         self.proj = Project(self.library, {}, verify=True)
         self.state = self.root / "review"
+
+    async def asyncSetUp(self):
         with patch.dict(os.environ, STUDIO_TEAM_FILE=str(self.policy)):
             self.app = board(self.root, self.root / "inbox", ["127.0.0.1"])
             self.review = await self.start(

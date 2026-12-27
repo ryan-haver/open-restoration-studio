@@ -370,10 +370,14 @@ def board(root, inbox, hosts, stop=None, config=None):
             rows, receipt = continuity.preview(
                 store, ep, store.results(ep), p.get("item")
             )
-            examples = []
-            for kind in ("dialogue", "narration", "sign", "song"):
-                if mark := next((r for r in rows if r["kind"] == kind), None):
-                    examples.append(mark)
+            first = {}
+            for row in rows:
+                first.setdefault(row["kind"], row)
+            examples = [
+                first[k]
+                for k in ("dialogue", "narration", "sign", "song")
+                if k in first
+            ]
             return web.json_response({**receipt, "samples": examples})
         if action == "inbox":
             if upload.locked():

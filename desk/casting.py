@@ -323,24 +323,29 @@ def spec_inputs(st, ep, kind):
     if kind == "mix":
         if d["bed"]:
             inputs["effects"] = st.data("assets", d["bed"]["asset"])
+        # One session can supply hundreds of cues. Decode it once and
+        # match each cue, basis, file and digest to the same recorded take.
+        pending = {}
+        stale = "A selected take is out of date. Choose it again."
         for row in spoken(d):
             choice = d["selected"].get(row["id"])
             if not choice:
                 continue
-            job = st.job(choice["job"])
-            require(
-                job["episode"] == ep["id"]
-                and choice["basis"] == line_basis(ep, row)
-                and any(
-                    t["cue"] == row["id"]
-                    and t["file"] == choice["file"]
-                    and t["sha"] == choice["sha"]
-                    for t in take_rows(job)
-                ),
-                "A selected take is out of date. Choose it again.",
+            require(choice["basis"] == line_basis(ep, row), stale)
+            pending.setdefault(choice["job"], set()).add(
+                (row["id"], choice["basis"], choice["file"], choice["sha"])
             )
             require(
                 choice["source"] != "generated" or d["mode"] != "manual",
                 "A Manual mix requires human takes.",
             )
+        for job in st.result_rows(list(pending)):
+            require(job["episode"] == ep["id"], stale)
+            selected = pending.pop(job["id"])
+            for take in take_rows(job):
+                selected.discard(
+                    (take["cue"], take["basis"], take["file"], take["sha"])
+                )
+            require(not selected, stale)
+        require(not pending, stale)
     return inputs

@@ -37,6 +37,9 @@ def checks(browsers, profiles, suite=False):
     yield "series", ["node", "tests/series.mjs"], False
     for test in ("desk_proofs", "desk_regression", "picture_alignment", "master_cases"):
         yield test, [*py, f"tests/{test}.py"], True
+    if suite:
+        yield "picture_cases", [*py, "tests/picture_cases.py", "--cases", "normal"], True
+        yield "dialogue_cases", [*py, "tests/dialogue_cases.py"], True
     for browser in dict.fromkeys(browsers):
         cmd = [*py, "tests/desk_cases.py", "--browser", browser]
         yield browser + "-practice", [*cmd, "--practice"], True
@@ -140,7 +143,23 @@ def exercise(folder, label, cmd, use_out):
                 journeys=len(data["events"]),
                 errors=len(data["errors"]),
             )
+        elif label == "picture_cases":
+            normal = data["normal"]
+            detail.update(
+                verifiedFrames=normal["verifiedFrameIds"],
+                reusedNeighbors=bool(normal["revision"]),
+                losslessArchive=bool(normal["archive"]),
+            )
+        elif label == "dialogue_cases":
+            detail.update(
+                manual=data["mode"] == "manual",
+                unresolvedStopped=data["unresolvedStopped"],
+                invalidated=data["invalidated"],
+                mixedSamples=data["complete"]["samples"],
+                placements=len(data["complete"]["placements"]),
+            )
         elif label == "picture_alignment":
+            detail["modes"] = sorted(data)
             detail["originalFrames"] = sum(
                 r["originalBandVerified"] for r in data.values()
             )
@@ -166,6 +185,28 @@ def check_evidence(detail):
         detail["errors"] or not detail["layouts"] or not detail["journeys"]
     ):
         raise RuntimeError("Browser checks incomplete.")
+    if label == "clock" and detail["frameRates"] != 6:
+        raise RuntimeError("Missing frame clock coverage.")
+    if label == "picture_alignment" and (
+        detail["modes"] != ["film", "ntsc", "telecine", "telecine30"]
+        or detail["originalFrames"] != 344
+        or detail["correctedFrames"] != 196
+    ):
+        raise RuntimeError("Incomplete frame alignment checks.")
+    if label == "picture_cases" and (
+        detail["verifiedFrames"] != 200
+        or not detail["reusedNeighbors"]
+        or not detail["losslessArchive"]
+    ):
+        raise RuntimeError("Missing shot replacement or archive evidence.")
+    if label == "dialogue_cases" and (
+        not detail["manual"]
+        or not detail["unresolvedStopped"]
+        or not detail["invalidated"]
+        or detail["mixedSamples"] != 441600
+        or detail["placements"] != 2
+    ):
+        raise RuntimeError("Incomplete manual dub checks.")
     if label == "master_cases" and detail["outputs"] != ["picture", "english", "dub"]:
         raise RuntimeError("Missing delivery profile.")
     if label == "profiles":

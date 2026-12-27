@@ -1,7 +1,14 @@
 """Real projects process, disposable media and isolated browser. No model imports."""
 
 from __future__ import annotations
-import argparse, hashlib, json, os, socket, subprocess, sys, time
+import argparse
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
@@ -186,6 +193,7 @@ def browser(root, channel):
         )
     )
     video, audio, english = raw["streams"]
+    assert audio["codec_type"] == "audio"
     assert video["nb_read_frames"] == "75" and video["avg_frame_rate"] == "25/1"
     assert english["tags"]["language"] == "eng"
 
