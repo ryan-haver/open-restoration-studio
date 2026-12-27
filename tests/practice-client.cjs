@@ -33,6 +33,16 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal(ref.clock.frames, 150);
   assert.deepEqual(ref.suggested, [50, 100]);
   assert.equal(ref.clock.audioSamples, 288000);
+  const length = p.locator('[name=sampleLength]');
+  await length.fill('6');
+  const previous = await episode();
+  await click('Advanced');
+  await sizes('advanced-picture');
+  assert.equal(await length.inputValue(), '6');
+  assert.equal((await episode()).rev, previous.rev);
+  await click('Easy');
+  assert.equal(await length.inputValue(), '6');
+  assert.equal((await episode()).draft.mode, 'manual');
   await p.locator('[name=sampleLength]').fill('5');
   await click('Create sample');
   await approvePicture('Approve sample');

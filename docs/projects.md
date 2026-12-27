@@ -6,6 +6,22 @@ Start Projects as described in the [quick start](../README.md) and open [the loc
 
 **First trial.** Choose **New project**, use a short progressive movie with sound, select **Manual** and **Restored picture and original sound**. Analyze the source. Review the picture and sound before building the reference. Try a five-second conventional sample at source height. Use **Review shots** to inspect a small face at full size and in motion. Approve the sample only if it passes, then render and check the whole clip. In **Delivery**, stage and verify the MKV. Play the downloaded file in two players. Leave it unsigned if any check remains open.
 
+## Choose a view
+
+The **Easy** and **Advanced** buttons change the display. Neither button submits a draft, starts a job, switches AI on or changes an approval. The operating modes are Manual, AI-assisted and Automated. A change of operating mode can invalidate existing approvals. Read the confirmation before changing it.
+
+- **Easy** offers guidance at each step, points out optional work and provides a link back to the next required stage when available. Review explains the selected panel.
+- **Advanced** puts project counts, queue and disk usage in view. Within an episode, check the revision, deliverable, analyzed source format and cue count above the controls. Review has a taller waveform and buttons for moving between matching subtitle lines or repeating a line.
+- Each browser origin remembers its display preference when storage is available. Separate ports have separate preferences. Already open tabs keep their view until reload. A restricted browser may forget a preference.
+
+### Find work and keep your place
+
+Search the project library by title or spoken language. **Resume** opens the most recently visited episode in this tab at its next workflow stage. It does not recover unsaved edits or a playhead position. Open the project itself to filter episodes by status.
+
+Choose the magnifier or press **Ctrl+K** (**Command+K** on Mac) in Projects. Search for a project, episode, job stage or Activity. Use the arrow keys and Enter to open a result. Escape closes the list. Navigation still checks for unfinished drafts. Finish a recording or transfer before moving on.
+
+In Review, Tab to **Skip to review panels** to jump past playback. In Subtitles use **[** or **]** to jump to an earlier or later matching cue start. A cue must have a displayed frame. Use **Loop cue** in Advanced to hear a selected line repeatedly. **Stop loop** or seek to leave the repeat range. In the Review guide, clear **Enable character shortcuts** to turn off single-character commands. Standard controls and arrow keys remain available.
+
 ## Work through the built-in sample
 
 On the empty desk or in **? → Studio guide**, choose **Try a sample → Open practice project**. This creates a separate local Manual project called **Practice · Timing and detail**. No episode, account, microphone or model is needed. Repeating the action reopens the same example. The clip exercises the controls and sync. Real footage still needs its own review for animation quality.

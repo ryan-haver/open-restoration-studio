@@ -32,36 +32,8 @@ import { availability, labels } from './guide.js';
 import { remaining, series } from './series.js';
 import { delivery } from './delivery.js';
 import { automation, lead, backups } from './flow.js';
-const add = () => button('＋ New project', 'new', '', 'primary');
-const nameplate = (title, description, url, extra = '', icon = '') =>
-  `<a class="card" href="${h(url)}">${icon ? `<div class="folder">${h(icon)}</div>` : ''}<div class="body"><h2>${h(title)}</h2><small>${h(description)}</small></div>${extra}<span class="arrow" aria-hidden="true">›</span></a>`;
-export function home() {
-  const b = state.desk;
-  if (!b.projects.length)
-    return `<section class="hero"><div class="kicker">Local production desk</div><h1>Start your first restoration</h1><p>Bring an episode from its original source to a finished master. Keep every decision and compare each version along the way.</p><div class="actions">${add()}${button('Try a sample', 'practiceInfo')}</div></section>
- <div class="steps">${[
-   ['01', 'Choose the source', 'Select a local movie or a program from a DVD image.'],
-   ['02', 'Review the details', 'Compare the artwork, English cues and performances on one timeline.'],
-   ['03', 'Verify the master', 'Check the rendered file before you approve it for delivery.'],
- ]
-   .map(([n, title, sub]) => `<div><h3><em>${n}</em>${title}</h3><p>${sub}</p></div>`)
-   .join('')}</div>`;
-  return (
-    pageHead('Projects', 'Choose a project to continue working.', add()) +
-    `<div class="grid">${b.projects
-      .map((p) => {
-        const eps = b.episodes.filter((e) => e.project === p.id);
-        return nameplate(
-          p.name,
-          p.language + ' · ' + eps.length + ' ' + (eps.length === 1 ? 'episode' : 'episodes'),
-          '#project/' + p.id,
-          chip(modes[p.mode], 'neutral'),
-          String(eps.length).padStart(2, '0'),
-        );
-      })
-      .join('')}</div>`
-  );
-}
+import { stepBar, icon, home } from './workspace.js';
+export { home };
 export function project(id) {
   const b = state.desk,
     p = b.projects.find((q) => q.id === id);
@@ -80,6 +52,7 @@ export function project(id) {
 export function projectForm() {
   return form(
     'new',
+    '<p class="easy-only">Start with a name and a language. You’ll choose the media next.</p>' +
     input(
       'Project name',
       'name',
@@ -211,18 +184,15 @@ export function episode(panel) {
   };
   const here = sections[panel] ? panel : lead(e);
   state.panel = here;
-  const tabs = Object.entries(sections)
-    .map(([id, label]) => `<a href="${next(e, id)}" ${here === id ? 'aria-current="page"' : ''}>${label}</a>`)
-    .join('');
   return (
     crumbs([['Projects', '#home'], [p.name, '#project/' + p.id], [e.language]]) +
     pageHead(e.name, '', button(modes[e.draft.mode] + ' ▾', 'mode') + button('History', 'history')) +
-    `<div class="tabs" role="navigation" aria-label="Episode steps">${tabs}</div>${practiceTip(e, here)}${automation(e)}${['english', 'voice'].includes(here) ? '<div id="transfer" role="status"></div>' : ''}<div id="busy">${jobBox(e.jobs[0])}</div>` +
+    `${stepBar(e, sections, here)}${practiceTip(e, here)}${automation(e)}${['english', 'voice'].includes(here) ? '<div id="transfer" role="status"></div>' : ''}<div id="busy">${jobBox(e.jobs[0])}</div>` +
     { media: source, picture: picture, english, voice, delivery: delivery }[here](e)
   );
 }
 function choose() {
-  return `<div class="drop" id="drop"><h3>Add source media</h3><p>${state.desk.features.dvd ? 'Drop a movie or DVD image here, or choose a local file.' : 'Drop a prepared movie here. This installation lacks DVD navigation.'}</p>
+  return `<div class="drop" id="drop">${icon('upload')}<h3>Add source media</h3><p>${state.desk.features.dvd ? 'Drop a movie or DVD image here, or choose a local file.' : 'Drop a prepared movie here. This installation lacks DVD navigation.'}</p>
  <input type="file" id="pick" hidden accept=".mkv,.mp4,.mov,.iso,.ts,.avi,.m2ts,.mpeg,.mpg,.m4v,.webm">
  <div class="actions" style="justify-content:center">${button('Choose file', 'pick', '', 'primary')}${button('Open inbox', 'inbox')}</div>
  </div><div id="transfer" role="status"></div>`;

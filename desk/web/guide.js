@@ -22,6 +22,7 @@ export function guide() {
   openDialog(
     'Studio guide',
     `<div class="stack">
+ <p>Easy gives step-by-step guidance. Advanced shows technical details and shortcuts. Your view is saved in this browser. Only the operating mode controls automation.</p>
  <p>For a quick trial, start a Manual project and select a short progressive movie with sound. Choose Restored picture and original sound.</p>
  <div class="actions">${button('Try a sample', 'practiceInfo', '', 'tight')}<small>Open a local practice project without your own media.</small></div>
  <ol class="guide">
@@ -31,7 +32,7 @@ export function guide() {
  </ol>
  <details><summary>English, voices and automation</summary><p>Choose English or dub in Delivery settings. In English, filter by check and use Preview cue to hear an edit before saving. Save &amp; next moves through the matching lines. Review timed English before casting. Reserve performance approval for an authorized listener.</p><p>In Automated mode, save the treatment and choose Review automation after confirming the reference. Each episode stops for its own decisions. Open Activity to pause, retry or create a private backup.</p></details>
  ${availability()}
- <details><summary>Shortcuts</summary><p>Tab moves between controls. Enter selects the focused action. Escape closes a dialog. Use the buttons beside a timeline for frame marks and exact entry.</p></details>
+ <details><summary>Shortcuts</summary><p>Press Ctrl or Command + K to find a project or episode. Tab moves between controls. Enter selects the focused action. Escape closes a dialog. Use the buttons beside a timeline for frame marks and exact entry.</p></details>
  ${b.desktop ? `<div class="actions">${link('Review library', 'http://127.0.0.1:8776/', '', true)}${button('Quit projects', 'quit', '', 'plain')}</div><small>The local review library opens separately when running on port 8776. Quit stops only this production desk.</small>` : ''}
  </div>`,
   );

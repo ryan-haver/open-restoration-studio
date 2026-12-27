@@ -1,3 +1,5 @@
+import { remember, filterProjects, icon, quickSwitch } from './workspace.js';
+import { mountView } from './view.js';
 import {
   $,
   el,
@@ -43,7 +45,14 @@ const busy = (b) => {
 };
 function headers() {
   const b = state.desk;
-  $('#signal').textContent = b.fault ? 'Worker stopped' : b.paused ? 'Queue paused' : b.team ? b.team.role + ' · ' + b.team.id.slice(0, 18) : 'Local workspace';
+  const signal = b.fault ? 'Worker stopped' : b.paused ? 'Queue paused' :
+    b.team ? b.team.role + ' · ' + b.team.id.slice(0, 18) : 'Local workspace';
+  const indicator = $('#signal');
+  if (indicator.textContent !== signal) indicator.textContent = signal;
+  indicator.classList.toggle('warning', Boolean(b.fault || b.paused));
+  const notice = $('#queueNotice');
+  const message = indicator.classList.contains('warning') ? signal : '';
+  if (notice.textContent !== message) notice.textContent = message;
   $('#storage').textContent = bytes(b.available) + ' available';
   $('#jobs').textContent = b.jobs.filter(active).length || '';
   for (const name of ['home', 'activity']) {
@@ -75,7 +84,16 @@ async function tick() {
     state.transient = false;
     state.desk = data;
     headers();
-    if (state.page === 'activity') $('#main').innerHTML = activity();
+    if (state.page === 'activity') {
+      const current = document.activeElement;
+      $('#main').innerHTML = activity();
+      if (current && !current.isConnected) {
+        const replacement = el('#main a,#main button').find(node => current.matches('a')
+          ? current.href === node.href
+          : current.dataset.act && current.dataset.act === node.dataset.act && current.dataset.id === node.dataset.id);
+        (replacement || $('#main')).focus({ preventScroll: true });
+      }
+    }
     if (state.ep) {
       const job = data.jobs.find((j) => j.episode === state.ep.id);
       const now = data.episodes.find((x) => x.id === state.ep.id);
@@ -96,7 +114,12 @@ async function tick() {
         }
       } else if (job && active(job) && $('#busy')) $('#busy').innerHTML = jobBox(job);
     } else if (state.page === 'project') refreshSeries();
-    else if (state.page !== 'activity' && !data.jobs.some(active)) await render();
+    else if (state.page !== 'activity' && !data.jobs.some(active)) {
+      const field = $('#findProjects');
+      const returnFocus = field && field === document.activeElement;
+      await render();
+      if (returnFocus) $('#findProjects')?.focus({ preventScroll: true });
+    }
   } catch (err) {
     state.transient = true;
     showError(err);
@@ -127,6 +150,8 @@ async function render() {
   else markup = home();
   headers();
   $('#main').innerHTML = markup;
+  filterProjects();
+  if (state.ep) remember(state.ep.id);
   refreshPicture();
   refreshLanguage();
   refreshVoice();
@@ -221,6 +246,7 @@ function history() {
 }
 const handlers = {
   help: guide,
+  switchWorkspace: quickSwitch,
   workerCheck,
   practiceInfo: () => openDialog(
     'Try a sample',
@@ -370,6 +396,16 @@ const forms = {
     toast('Version approved. Keep the verification record with the master.');
   },
 };
+if (navigator.platform.startsWith('Mac')) {
+  $('#jump kbd').textContent = '⌘ K';
+}
+$('.skip').onclick = (event) => {
+  event.preventDefault();
+  $('#main').focus();
+};
+$('#home').insertAdjacentHTML('afterbegin', icon('folder'));
+$('#activity').insertAdjacentHTML('afterbegin', icon('wave'));
+mountView(toast);
 const hooks = { handlers, forms, save, render, run, upload, wrap };
 initPicture(hooks);
 initLanguage(hooks);
@@ -407,6 +443,8 @@ document.addEventListener('submit', (e) => {
     });
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'jumpQuery') return;
+  if (e.target.id === 'findProjects') filterProjects();
   // The shot editor distinguishes navigation, pending boxes and actual edits.
   if (menu().contains(e.target) && !menu().querySelector('#boxmark') && e.target.name !== 'compareShot')
     menu().dataset.dirty = 'yes';
@@ -415,6 +453,14 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'pick') wrap(() => upload(e.target.files[0]));
+});
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' ||
+      event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented ||
+      menu().open || !state.desk || state.offline) return;
+  event.preventDefault();
+  if (state.busy || capturing()) return toast('Finish the current operation first.');
+  $('#jump').click();
 });
 menu().addEventListener('cancel', (e) => {
   e.preventDefault();

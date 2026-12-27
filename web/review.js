@@ -100,6 +100,12 @@ export class Review {
   }
   setPanel(name) {
     this.panel = name;
+    $('panelTip').textContent = {
+      subs: 'Select a line to jump to its first frame. Use Review cue to suggest a change.',
+      picture: 'Check fine details. Compare versions where available and note any differences.',
+      audio: 'Audition or record a take. Save or export recordings before switching devices.',
+      notes: 'Add notes at the current frame. Select a note to return to that moment.',
+    }[name];
     document.querySelectorAll('#tabs button').forEach((b) => {
       const on = b.dataset.panel === name;
       pressed(b, on);
@@ -117,7 +123,29 @@ export class Review {
     if (name === 'audio') this.app.audio.draw();
     this.app.link();
   }
+  moveCue(direction) {
+    if (!this.i || this.app.audio.recording || this.app.audio.saving) return;
+    const indices = [...this.rows.keys()];
+    if (direction < 0) indices.reverse();
+    for (const index of indices) {
+      const cue = this.i.rows[index];
+      if (direction > 0 ? cue.in <= this.p.ms : cue.in >= this.p.ms) continue;
+      const frame = cueFrame(this.i, cue);
+      if (frame === null || (frame - this.p.frame) * direction <= 0) continue;
+      this.rows.get(index).click();
+      return;
+    }
+    toast(direction < 0 ? 'No earlier matching cue.' : 'No later matching cue.');
+  }
   setup() {
+    $('prevCue').onclick = () => this.moveCue(-1);
+    $('nextCue').onclick = () => this.moveCue(1);
+    $('repeatCue').onclick = () => {
+      if (this.app.audio.recording || this.app.audio.saving) return;
+      if (this.p.loop) this.p.seek(this.p.frame);
+      else if (this.p.q && this.rows.has(this.p.active)) this.p.seekCue(this.p.q, true);
+      else toast('Select a matching cue to repeat it.');
+    };
     for (const b of document.querySelectorAll('#tabs button'))
       b.onclick = () => this.setPanel(b.dataset.panel);
     $('search').oninput = () => this.drawCues();
@@ -230,6 +258,9 @@ export class Review {
         head.append(spot);
       }
       if (cuesWithNotes.has(q.id)) head.append(E('span', 'dot mint'));
+      if (note || cuesWithNotes.has(q.id)) {
+        b.append(E('span', 'sr-only', [note?.name, cuesWithNotes.has(q.id) ? 'Open note' : ''].filter(Boolean).join(' · ')));
+      }
       b.title = q.id + ' · ' + q.who + (note ? ' · ' + note.name : '');
       b.append(head, E('p', '', q.en));
       if (this.showZH) b.append(E('p', 'zh', q.zh || q.who));
@@ -254,6 +285,8 @@ export class Review {
   update(force = false) {
     if (!this.i) return;
     const p = this.p;
+    const loop = p.loop ? 'Stop loop' : 'Loop cue';
+    if ($('repeatCue').textContent !== loop) $('repeatCue').textContent = loop;
     if (this.panel === 'subs' && (force || this.last !== p.active)) {
       const was = this.rows.get(this.last);
       if (was) {

@@ -112,6 +112,8 @@ def exercise(folder, label, cmd, use_out):
                 raise RuntimeError("Review browser evidence differs.")
         if (
             recovered["issues"]
+            or recovered["views"] != ["Easy", "Advanced"]
+            or recovered["widths"] != [320, 360, 390, 768, 1024, 1440]
             or not recovered["sameBytes"]
             or not recovered["serverRestore"]
         ):
@@ -120,6 +122,8 @@ def exercise(folder, label, cmd, use_out):
             version=recovered["version"],
             jobs=jobs,
             notes=recovered["notes"],
+            views=recovered["views"],
+            widths=recovered["widths"],
             browserRecovery=True,
             studioRecovery=True,
         )

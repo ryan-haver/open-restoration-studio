@@ -1,3 +1,4 @@
+import { mountView } from './view.js';
 import {
   $,
   E,
@@ -46,6 +47,12 @@ class Studio {
   }
   async boot() {
     initUI();
+    mountView(toast);
+    $('skipPanel').onclick = (event) => {
+      event.preventDefault();
+      document.querySelector('#tabs button[aria-pressed=true]').focus();
+    };
+    try { this.noKeys = localStorage.getItem('studio.noKeys') === 'yes'; } catch { /* session only */ }
     this.cat = await this.api('/api/catalog');
     if (this.cat.protocol !== 2)
       throw Error(
@@ -234,7 +241,13 @@ class Studio {
   }
   guide() {
     this.p.pause();
-    const shortcuts = section('Shortcuts');
+    const enabled = input('', 'checkbox');
+    enabled.checked = !this.noKeys;
+    enabled.onchange = () => {
+      this.noKeys = !enabled.checked;
+      try { localStorage.setItem('studio.noKeys', this.noKeys ? 'yes' : 'no'); } catch { /* session only */ }
+    };
+    const shortcuts = section('Shortcuts', field('Enable character shortcuts', enabled));
     for (const [k, t] of [
       ['Space', 'Play or pause'],
       [',   .', 'Step one frame'],
@@ -243,6 +256,7 @@ class Studio {
       ['C   A', 'Compare or swap pictures'],
       ['S   M', 'Cycle subtitles or mute'],
       ['N   /', 'Add a note or search English'],
+      ['[   ]', 'Previous or next matching line in Subtitles'],
       ['F', 'Full screen'],
     ]) {
       shortcuts.append(row(E('kbd', '', k), hint(t)));
@@ -252,7 +266,7 @@ class Studio {
       section(
         'Start with the picture',
         hint(
-          'Choose an episode or scene at the top. Drag the timeline to scrub. Scroll over the picture to zoom, then drag to pan. Choose Picture for side by side or a marked detail. A paused lossless image is a display-size inspection plate.',
+          'Easy shows panel guidance. Advanced adds cue navigation, looping and a larger waveform. Choose an episode or scene at the top. Drag the timeline to scrub. Scroll over the picture to zoom, then drag to pan. Choose Picture for side by side or a marked detail. A paused lossless image is a display-size inspection plate.',
         ),
         hint(
           'Select a subtitle to seek. Amber dots mark listening questions. Review cue saves a suggestion against the source frame. Green dots mark your open notes. Use Audio to audition a voice take or a timed mix.',
@@ -364,7 +378,12 @@ class Studio {
         return;
       const k = e.key.toLowerCase(),
         p = this.p;
-      if (!p.item || this.audio.recording) return;
+      if (!p.item || this.audio.recording || (this.noKeys && k.length === 1 && k !== ' ')) return;
+      if ((k === '[' || k === ']') && this.review.panel === 'subs' && !document.fullscreenElement) {
+        e.preventDefault();
+        this.review.moveCue(k === '[' ? -1 : 1);
+        return;
+      }
       if (
         document.fullscreenElement &&
         ![' ', 'f', ',', '.', 'arrowleft', 'arrowright', 'm', 's', 'a', 'c'].includes(k)

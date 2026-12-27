@@ -126,6 +126,35 @@ async function restoreNotes(page, file, allow = false) {
   });
   try {
     const source = await open(browser, origins[0]);
+    const audit = require('./accessibility.cjs');
+    for (const view of ['Easy', 'Advanced']) {
+      await button(source, view).click();
+      for (const panel of ['picture', 'audio', 'notes', 'subs']) {
+        await source.locator('[data-panel=' + panel + ']').click();
+        await audit(source, view + ' ' + panel);
+      }
+    }
+    assert.equal(await source.locator('#seek').inputValue(), '27');
+    await source.locator('#prevCue').click();
+    assert.equal(await source.locator('#seek').inputValue(), '26');
+    await source.locator('#repeatCue').click();
+    await button(source, 'Stop loop').click();
+    await source.locator('#seek').focus();
+    await source.keyboard.press('Home');
+    await source.locator('#nextCue').click();
+    assert.equal(await source.locator('#seek').inputValue(), '26');
+    await source.locator('#forward').click();
+    assert.equal(await source.locator('#seek').inputValue(), '27');
+    await source.locator('#help').click();
+    await source.getByLabel('Enable character shortcuts').uncheck();
+    await source.keyboard.press('Escape');
+    await source.keyboard.press('[');
+    assert.equal(await source.locator('#seek').inputValue(), '27');
+    await source.locator('#help').click();
+    await source.getByLabel('Enable character shortcuts').check();
+    await source.keyboard.press('Escape');
+    await button(source, 'Easy').click();
+    await source.locator('[data-panel=audio]').click();
     report.version = browser.version();
     const noteHistory = await source.evaluate(async () => {
       const cat = await (await fetch('/api/catalog')).json();
@@ -416,13 +445,17 @@ async function restoreNotes(page, file, allow = false) {
       noteHistory,
     );
     report.widths = [320, 360, 390, 768, 1024, 1440];
-    for (const width of report.widths) {
-      await other.setViewportSize({ width, height: 844 });
-      for (const panel of ['audio', 'notes', 'subs', 'picture']) {
-        await other.locator('[data-panel=' + panel + ']').click();
-        await named(other, width + ' ' + panel);
+    for (const view of ['Easy', 'Advanced']) {
+      await button(other, view).click();
+      for (const width of report.widths) {
+        await other.setViewportSize({ width, height: 844 });
+        for (const panel of ['audio', 'notes', 'subs', 'picture']) {
+          await other.locator('[data-panel=' + panel + ']').click();
+          await named(other, view + ' ' + width + ' ' + panel);
+        }
       }
     }
+    report.views = ['Easy', 'Advanced'];
     await other.context().close();
     assert.deepEqual(issues, []);
     fs.writeFileSync(

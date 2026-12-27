@@ -198,7 +198,8 @@ def board(root, inbox, hosts, stop=None, config=None):
     async def assets(req):
         name = req.match_info.get("name", "index.html")
         return static(
-            APP / "web" if name in ("icon.svg", "recorder.js") else STATIC, name
+            APP / "web" if name in ("icon.svg", "recorder.js", "view.js", "view.css") else STATIC,
+            name,
         )
 
     @routes.get("/v1/desk")
