@@ -8,10 +8,18 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
     return r.json();
   };
   await sizes('practice-start');
+  const idle = await p.context().newPage();
+  await idle.goto(base);
+  await idle.waitForSelector('[data-ready=true]');
+  await p.bringToFront();
   await click('Try a sample');
   await sizes('practice-setup');
   await click('Open practice project');
   await show('.practice-tip');
+  await idle.bringToFront();
+  await idle.waitForSelector('#findProjects', {timeout: 8000});
+  await idle.close();
+  await p.bringToFront();
   const first = await read('desk');
   assert.equal(first.projects.length, 1);
   assert.equal(first.episodes.length, 1);
@@ -43,15 +51,65 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await click('Easy');
   assert.equal(await length.inputValue(), '6');
   assert.equal((await episode()).draft.mode, 'manual');
-  await p.locator('[name=sampleLength]').fill('5');
+  await p.click('[data-act=mode]');
+  await click('Set mode');
+  assert.equal(await length.inputValue(), '6');
+  await click('Edit shots');
+  await p.click('[data-act=detect]');
+  await click('Save shot decisions');
+  await p.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+  assert.equal(await length.inputValue(), '6');
+  await length.fill('5');
+  const route = '**/v1/episodes/*/action';
+  const attempts = [];
+  await p.route(route, async (r) => {
+    const type = r.request().postDataJSON().action;
+    attempts.push(type);
+    if (type === 'queue' && attempts.length === 2) return r.abort('failed');
+    if (type === 'queue' && attempts.length === 3) {
+      // The service accepted the retry, but its response never reached the editor.
+      assert.equal((await r.fetch()).status(), 202);
+      return r.abort('failed');
+    }
+    return r.continue();
+  });
   await click('Create sample');
+  await show('#alert');
+  assert.match(await p.locator('#alert').innerText(), /Settings saved/);
+  await click('Create sample');
+  await p.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+  await p.unroute(route);
+  assert.deepEqual(attempts, ['recipe', 'queue', 'queue']);
   await approvePicture('Approve sample');
+  assert.equal((await episode()).jobs.filter(j => j.kind === 'sample').length, 1);
   await click('Render picture');
   await p.getByRole('button', { name: 'Approve picture', exact: true }).waitFor();
   await approvePicture('Approve picture');
   await p.getByRole('link', { name: 'Continue to English' }).click();
   await show('#waveform');
   await sizes('practice-english');
+  const seek = async (seconds, label) => {
+    await p.locator('#timeline').evaluate((v, t) => { v.currentTime = t; }, seconds);
+    await p.waitForFunction((time) => !document.querySelector('#timeline').seeking &&
+      document.querySelector('#time').textContent.includes(time), label);
+  };
+  await seek(2.4, '00:00:02.400');
+  await click('Mark out');
+  await click('Add subtitle');
+  assert.equal(await p.locator('dialog [name=start]').inputValue(), '400');
+  assert.equal(await p.locator('dialog [name=end]').inputValue(), '2400');
+  await p.keyboard.press('Escape');
+  await seek(0.431, '00:00:00.400');
+  await click('Mark in');
+  assert.match(await p.locator('#marks').textContent(), /00:00:00\.400/);
+  await click('+1 frame');
+  await p.waitForFunction(() => document.querySelector('#time').textContent.includes('00:00:00.440'));
+  await seek(5.990, '00:00:05.960');
+  await click('Mark in');
+  await click('Add subtitle');
+  assert.equal(await p.locator('dialog [name=start]').inputValue(), '5960');
+  assert.equal(await p.locator('dialog [name=end]').inputValue(), '6000');
+  await p.keyboard.press('Escape');
   await click('Load practice subtitles');
   await p.locator('button.cue').nth(2).waitFor();
   assert.deepEqual(
@@ -139,6 +197,12 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await p.getByRole('link', { name: 'Continue to delivery' }).click();
   await click('Stage and verify MKV');
   await show('[data-form=approve]');
+  const playback = p.locator('[data-form=approve] [name=playback]');
+  await playback.fill('Partial playback notes');
+  await click('Change settings');
+  await click('Save delivery settings');
+  assert.equal(await playback.inputValue(), 'Partial playback notes');
+  await playback.fill('');
   const final = await episode();
   assert.equal(final.results.master.passed, true);
   assert.equal(final.signatures.picture.inspection.count, 3);

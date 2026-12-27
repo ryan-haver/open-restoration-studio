@@ -81,7 +81,11 @@ export class Review {
     this.flagOnly = false;
     this.shotOnly = false;
     this.all = false;
-    this.author = this.cat.team?.id || localStorage.getItem('reviewer') || 'Reviewer';
+    this.author = this.cat.team?.id || 'Reviewer';
+    if (!this.cat.team) {
+      try { this.author = localStorage.getItem('reviewer') || this.author; }
+      catch { /* Use the session label when preferences are disabled. */ }
+    }
     this.panel = 'subs';
     this.selected = null;
     this.rows = new Map();
@@ -286,6 +290,7 @@ export class Review {
     if (!this.i) return;
     const p = this.p;
     const loop = p.loop ? 'Stop loop' : 'Loop cue';
+    $('repeatCue').parentElement.classList.toggle('advanced-only', !p.loop);
     if ($('repeatCue').textContent !== loop) $('repeatCue').textContent = loop;
     if (this.panel === 'subs' && (force || this.last !== p.active)) {
       const was = this.rows.get(this.last);
@@ -633,7 +638,8 @@ export class Review {
           'Save name',
           () => {
             this.author = author.value.trim() || 'Reviewer';
-            localStorage.setItem('reviewer', this.author);
+            try { localStorage.setItem('reviewer', this.author); }
+            catch { toast('Reviewer name saved for this visit only.'); }
             $('author').lastChild.textContent = this.author.slice(0, 22);
             close();
           },

@@ -15,10 +15,11 @@ const run = async () => {
   const errors = [],
     widths = [],
     events = [];
-  const p = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1420, height: 955 },
     acceptDownloads: true,
   });
+  const p = await context.newPage();
   const watch = (page) => {
     page.setDefaultTimeout(45000);
     page.on('pageerror', (e) => errors.push(e.message.slice(0, 110)));
@@ -204,6 +205,12 @@ const run = async () => {
     await audit(p, 'Project setup');
     await p.getByLabel('Project name').fill('Northern pass');
     await p.getByLabel('Spoken language').fill('Cantonese');
+    const firstTitle = p.getByLabel('First episode or scene');
+    await firstTitle.fill('   ');
+    await click('Create project');
+    await show('dialog .error');
+    assert.equal((await (await p.request.get(base + '/v1/desk')).json()).projects.length, 0);
+    await firstTitle.fill('Episode 1');
     await click('Create project');
     await show('#drop');
     await sizes('ingest');

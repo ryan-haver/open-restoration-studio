@@ -3,6 +3,7 @@
 from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -64,6 +65,13 @@ class Conflict(Problem):
 def require(condition, advice):
     if not condition:
         raise Problem(advice)
+
+
+def mix_samples(clock):
+    """48 kHz samples from file zero through the rational picture end."""
+    if "endTime" in clock:
+        return round(Fraction(*clock["endTime"]) * 48000)
+    return clock["end"] * 48  # Legacy millisecond-only clock
 
 
 def code():

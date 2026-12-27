@@ -7,7 +7,7 @@ import re
 import subprocess
 import wave
 from . import casting
-from .core import APP, MIB, Problem, digest, record, require, require_file, safe, space
+from .core import APP, MIB, Problem, mix_samples, digest, record, require, require_file, safe, space
 from .local_models import checked
 from .media import ff, probe, source_args, result_file
 from .providers import environment
@@ -285,7 +285,7 @@ def mix(spec, out, report):
     d = ep["draft"]
     c = spec["results"]["conform"]["clock"]
     casting.work_ready(ep)
-    n = c["end"] * 48
+    n = mix_samples(c)
     require(
         n * 6 < 4200000000, "Split this production into shorter acts for WAV stems."
     )
@@ -311,7 +311,7 @@ def mix(spec, out, report):
         for flag, active in (
             ("Check cast permission", choice["scope"] != "release"),
             ("Clipped source", choice["clip"]),
-            ("Overrun", choice["fitMs"] > 0),
+            ("Overrun", casting.fit_ms(choice["start"], choice["samples"], row["out"]) > 0),
         ):
             if active:
                 issues.append(dict(cue=row["id"], reason=flag))

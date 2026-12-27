@@ -14,6 +14,20 @@ The [workflow](../.github/workflows/qualification.yml) runs on pull requests and
 | Media | Prometheus rules firing and recovery, progressive and interlaced charts, telecine, portrait, manual dialogue, three-episode queue and cold restore, separate approval and recall, a 25-minute 4∶3 PAL chart through the Review importer | media.commit, team-report.json and duration.json |
 | Images | Digest-pinned Linux amd64 base and hashed Python dependencies, OCI layer readback, [BuildKit](https://docs.docker.com/build/metadata/attestations/) SPDX and provenance for each platform manifest, both Compose services, independent snapshot restore, a fresh kind cluster | Per-role image, SPDX and provenance reports plus containers.json and cluster.json |
 
+### Audit regression checks
+
+Run each check in a disposable workspace. Use the generated practice project for fault tests. Never simulate a disconnect against a live production queue.
+
+| Area | Exercise and pass condition |
+|---|---|
+| Project setup | Reject a whitespace-only title. Repeating a successful request after restart returns the same IDs. Batch intake still allows a project without an episode. |
+| Shared workspace | Open a second tab before setup. Verify that new work appears, searches remain usable and background refresh never replaces an active draft. Check an older workspace with a missing master. Projects and Delivery must agree on its approval status. |
+| Picture | Edit the sample length. Confirm the current mode and save suggested cuts. The length remains unsaved and intact. Fail the first queue request and drop the retry response after acceptance. Only one sample job should exist. |
+| Timed text | Seek within the second half of a frame and step forward. Compare the mark to the presentation timestamp. Test the last frame, marking out first, missing SRT separators, and fractional rates with a nonzero lead. |
+| Delivery | Render the two tracks independently. A 1001–2001 ms cue at 25 fps from zero must cover frames 26 through 50 inclusive. Verify that the frame checks include 25, 26, 50 and 51. Exercise an unrepresentable 120 fps boundary and confirm that only the explicit timing exception permits an SRT-only English ZIP. |
+| Voice | Test a stem with 200,000 samples at 24 fps and 200,200 samples at 24000/1001 for 100 frames. Check an exact-fit take and one extra sample. Reaudition after onset changes. |
+| Review | Simulate blocked preference reads and writes. Open Review and change the session name. Switch to Easy during a cue loop and stop it by keyboard. |
+
 **Interface evidence.** The browser tests check the view preference, an unsaved sample change, project search, keyboard navigation, shortcut control, cue looping and recovery. Review checks all four panels at six widths in both views. The development-only axe-core scans run on loopback fixtures for selected Projects and Review screens using WCAG A and AA rule tags through 2.2. Passing these checks leaves human accessibility acceptance open, including assistive technology, zoom, meaningful reading order and instructions.
 
 **Timing evidence.** The extended chart creates a 720 × 576, 25 fps source, one-frame pulses and matching English cues. It checks 37,500 decoded output frames, 72,000,000 samples at 48 kHz and all 150 markers in 40 ms bins. Retain the observed cue error and bin mismatches. The chart measures clock integrity. It cannot judge lip sync, acting, line quality or perceived latency. The separate master tests compare decoded picture and audio.

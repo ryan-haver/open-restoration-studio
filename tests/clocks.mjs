@@ -4,6 +4,8 @@ import path from 'node:path';
 import { frameOf, timeOf, firstAt, cueAt, cueFrame, presentedFrame } from '../web/player.js';
 import { identity } from '../web/review.js';
 
+import { containingFrame } from '../desk/web/cue-review.js';
+
 const report = { rates: [], pilot: [] };
 for (const fps of [
   [25, 1],
@@ -15,9 +17,15 @@ for (const fps of [
 ]) {
   const i = { start: 0, stop: 10000, pts: 0, fps };
   const sample = { fps, n: 10000, wrong: 0, first: null };
+  const episode = { results: { conform: { clock: { fps, lead: 117, frames: sample.n } } } };
+  assert.equal(containingFrame(episode, 0), 0);
+  assert.equal(containingFrame(episode, 100000), sample.n - 1);
   for (let f = 0; f < sample.n; f++) {
     const ms = timeOf(i, f),
       back = frameOf(i, ms);
+    for (const part of [0, 0.1, 0.9]) {
+      assert.equal(containingFrame(episode, 0.117 + (f + part) * fps[1] / fps[0]), f);
+    }
     assert.equal(presentedFrame(i, (f * 1000 * fps[1]) / fps[0] + 0.01), f);
     if (back !== f) {
       sample.wrong++;

@@ -1,13 +1,12 @@
 """Immutable release build. Compare decoded video, audio, and text to the approved edit."""
 
 from __future__ import annotations
-from fractions import Fraction as F
 import hashlib
 import shutil
 import subprocess
 
 from . import language, casting, treatments
-from .core import MIB, digest, fingerprint, record, require, require_file, space
+from .core import MIB, digest, mix_samples, fingerprint, record, require, require_file, space
 from .detail import seek
 from .media import (
     audio_digest,
@@ -98,11 +97,9 @@ def anchors(d, origin):
     hazards = {r["frame"] for r in origin["warnings"]}
     marks = set()
     if wants_text(d):
-        rate = F(*origin["clock"]["fps"]) / 1000
-        lead = origin["clock"]["lead"]
         for c in d["cues"]:
             for t in (c["in"], c["out"]):
-                frame = round((t - lead) * rate)
+                frame = language.first_picture(t, origin["clock"])
                 marks.update([frame - 1, frame])
     all_frames = sorted(i for i in important | hazards | cuts | marks if 0 <= i < n)
     return (
@@ -290,7 +287,7 @@ def verify_english(spec, dest, synced):
     args = ["-i", dest]
     c = clock(args, info(args, 1), audio=1)
     require(
-        c["audioSamples"] == mix["samples"] == synced["end"] * 48
+        c["audioSamples"] == mix["samples"] == mix_samples(synced)
         and c["audioRate"] == 48000
         and c["audioStart"] == [0, 1]
         and abs(c["audioDifferenceMs"]) <= 0.501,
@@ -331,14 +328,24 @@ def read_text(dest, stream, fmt):
     )
 
 
-def verify_text(d, dest, out):
+def verify_text(d, dest, out, clock):
     require(
         read_text(dest, 0, "srt") == srt(d["cues"]).strip(),
         "Final English differs from the reviewed cues.",
     )
+    styled = language.aligned_ass(d["cues"], clock)
+    if styled:
+        expected = language.output_ass(d["cues"], clock["aspect"], clock)
+        require(
+            (out / "english.ass").read_text(encoding="utf8") == expected,
+            "Rebuild English review to align the styled subtitle boundaries.",
+        )
+    else:
+        require(
+            not d.get("styled") and not (out / "english.ass").exists(),
+            "Rebuild English review and deliver SRT only for these timings.",
+        )
     if d.get("styled"):
-        expected = (out / "english.ass").read_text(encoding="utf8")
-
         def content(s):
             return [
                 line
@@ -353,9 +360,10 @@ def verify_text(d, dest, out):
     return dict(
         count=len(d["cues"]),
         srt=digest(out / "english.srt"),
-        ass=digest(out / "english.ass"),
+        ass=digest(out / "english.ass") if styled else None,
+        assAvailable=styled,
         styled=bool(d.get("styled")),
-        precision="SRT 1 ms. ASS rounded to the nearest 10 ms.",
+        precision="SRT 1 ms. " + ("ASS 10 ms with matching picture boundaries." if styled else "ASS omitted for timing."),
     )
 
 
@@ -400,6 +408,9 @@ def package(spec, ref, d, out, dest):
         index += 1
     if wants_text(d):
         for i, fmt in enumerate(("srt", "ass")):
+            if fmt == "ass" and spec["results"]["language"].get("assAvailable") is False:
+                require(not d.get("styled"), "Disable styled delivery or adjust cue times first.")
+                continue
             name = "english." + fmt
             approved = result_file(spec, "language", name)
             copy = out / name
@@ -476,7 +487,7 @@ def mux(spec, out, report):
     )
     samples = decoded_hash(args, 0)
     require(samples == basis["pcm24"], "The original audio changed on decode.")
-    text = verify_text(d, dest, out) if wants_text(d) else None
+    text = verify_text(d, dest, out, measured) if wants_text(d) else None
     report("Checking the English performance and placements", 87)
     dub = verify_english(spec, dest, measured) if wants_mix(d) else None
     report("Sealing the file and QC report", 93)

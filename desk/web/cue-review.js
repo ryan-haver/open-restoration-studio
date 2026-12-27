@@ -2,6 +2,14 @@ export const fc = (e, ms) => {
   const c = e.results.conform.clock;
   return Math.max(0, Math.min(c.frames, Math.round(((ms - c.lead) * c.fps[0]) / (1000 * c.fps[1]))));
 };
+// The playhead lies inside a frame. Only its presentation timestamp should
+// be rounded to the nearest frame index.
+export function containingFrame(e, seconds) {
+  const c = e.results.conform.clock;
+  const position = ((seconds * 1000 - c.lead) * c.fps[0]) / (1000 * c.fps[1]);
+  return Math.max(0, Math.min(c.frames - 1, Math.floor(position + 1e-7)));
+}
+
 export function at(e, n) {
   const c = e.results.conform.clock;
   return n >= c.frames

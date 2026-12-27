@@ -27,6 +27,7 @@ from .core import (
     fingerprint,
     ident,
     master_digest,
+    mix_samples,
     now,
     number,
     one,
@@ -229,6 +230,27 @@ class Store:
         with self.db:
             return self._insert_project(p)
 
+    def setup_project(self, p):
+        """A single form submission creates either both records or neither."""
+        key = "setup:" + ident(p.get("requestId"))
+        basis = fingerprint(p)
+        with self.db:
+            prior = self.sql("SELECT value FROM settings WHERE id=?", key).fetchone()
+            if prior:
+                saved = json.loads(prior[0])
+                require(saved["basis"] == basis, "This setup already finished. Reopen Projects.")
+                return saved["result"]
+            project = self._insert_project(p)
+            result = {"id": project["id"]}
+            if not p.get("fromInbox"):
+                episode = self._insert_episode(project["id"], {"name": p.get("episode")})
+                result["episode"] = episode["id"]
+            self.sql(
+                "INSERT INTO settings VALUES (?,?)", key,
+                encode({"basis": basis, "result": result}),
+            )
+            return result
+
     def _insert_project(self, p):
         item = dict(
             id=code(),
@@ -266,14 +288,20 @@ class Store:
         self.record(ep, "created", {"mode": parent["mode"]})
         return ep
 
-    def get(self, key, rev=None):
-        ep = normalize(self.data("episodes", key))
+    def _current(self, record):
+        ep = normalize(record)
         candidate = ep["versions"].get("master")
-        if candidate and not json.loads(self.job(candidate)["result"]).get(
-            "masterSha256"
-        ):
+        if candidate and not self.sql(
+            "SELECT 1 FROM jobs WHERE id=? AND episode=? AND kind='master' "
+            "AND state='done' AND json_extract(result,'$.masterSha256') IS NOT NULL",
+            candidate, ep["id"],
+        ).fetchone():
             ep["versions"].pop("master", None)
             ep["signatures"].pop("release", None)
+        return ep
+
+    def get(self, key, rev=None):
+        ep = self._current(self.data("episodes", key))
         if rev is not None and (type(rev) is not int or ep["rev"] != rev):
             raise Conflict(
                 "This episode changed. Reload the new version before saving."
@@ -725,7 +753,7 @@ class Store:
         ]
         items = []
         for row in self.sql("SELECT data FROM episodes ORDER BY rowid DESC"):
-            ep = normalize(json.loads(row[0]))
+            ep = self._current(json.loads(row[0]))
             ep["route"] = routing.status(self, ep["id"])
             ep["goal"] = master.intent(ep["draft"])
             ep["shotProgress"] = inspection.summary(ep)
@@ -776,6 +804,7 @@ class Store:
         return dict(
             **ep,
             results=versions,
+            mixSamples=mix_samples(versions['conform']['clock']) if 'conform' in versions else None,
             inspection=inspection.plan(ep, versions),
             assets=assets,
             jobs=jobs,

@@ -24,7 +24,7 @@ import {
 } from './ui.js';
 
 import { bindPreview } from './cue-preview.js';
-import { at, fc, adjacentBoundary, feedback, normalize, reviewIndex, scopes } from './cue-review.js';
+import { at, fc, containingFrame, adjacentBoundary, feedback, normalize, reviewIndex, scopes } from './cue-review.js';
 import { overview } from './wave.js';
 
 export { at, fc };
@@ -46,6 +46,12 @@ const provider = (name) => state.desk.providers?.[name]?.available;
 const hidden = (name, value) => `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 const multi = (label, name, v, max = 500) =>
   field(label, `<textarea rows="2" name="${name}" maxlength="${max}">${h(v)}</textarea>`);
+function cursor(e) {
+  const v = $('#timeline');
+  if (!v) return 0;
+  if (v.seeking || v.presented == null) return containingFrame(e, v.currentTime);
+  return v.presented;
+}
 function now(e) {
   return $('#timeline')
     ? Math.max(e.results.conform.clock.lead, Math.round($('#timeline').currentTime * 1000))
@@ -58,6 +64,7 @@ function seek(ms) {
   const v = $('#timeline');
   if (!v) return;
   v.pause();
+  v.presented = null;
   v.currentTime = Math.max(0, ms) / 1000;
 }
 function seekFrame(e, k) {
@@ -104,7 +111,7 @@ function decision(e) {
   const unresolved = review.counts.required;
   return `<div class="stack small">
  <div class="actions">${link('Review with picture', edition('language'), '', true)}${button('Read proposals', 'notes', '', 'tight')}</div>
- <div class="actions">${link('English SRT', file('language', 'english.srt'), 'plain tight', true)}${link('Styled ASS', file('language', 'english.ass'), 'plain tight', true)}${link('Checks', file('language', 'checks.json'), 'plain tight', true)}</div>
+ <div class="actions">${link('English SRT', file('language', 'english.srt'), 'plain tight', true)}${r.assAvailable === false ? `<small>Only SRT matches these cue times. Check cue ${h(r.firstUnsupportedASS)} first. See Checks for all affected cues.</small>` : link('Styled ASS', file('language', 'english.ass'), 'plain tight', true)}${link('Checks', file('language', 'checks.json'), 'plain tight', true)}</div>
  ${
    s
      ? `<p>English approved by ${h(s.name)}.</p><div class="actions">${link('Add voices', next(e, 'voice'), e.goal === 'dub' ? 'primary' : '')}${link('Continue to delivery', next(e, 'delivery'), e.goal === 'dub' ? '' : 'primary')}${button('Start revision', 'reviseLanguage', '', 'plain tight')}</div>`
@@ -227,11 +234,11 @@ function player() {
   resume = null;
   const draw = overview(e, v, (ms) => seekFrame(e, fc(e, ms)));
   let selected = -1;
-  function update(t) {
+  function update(f) {
     if (!v.isConnected) return;
-    const ms = Math.round(t * 1000);
+    v.presented = f;
+    const ms = at(e, f);
     draw(ms);
-    const f = Math.min(c.frames - 1, fc(e, ms));
     $('#time').textContent = clock(ms) + ' · ' + (f + 1) + ' / ' + c.frames;
     let a = 0,
       b = rows.length;
@@ -251,14 +258,18 @@ function player() {
   let frame;
   const onFrame = (_, meta) => {
     if (v.isConnected) {
-      update(meta.mediaTime);
+      if (!v.seeking) update(Math.min(c.frames - 1, fc(e, meta.mediaTime * 1000)));
       frame = v.requestVideoFrameCallback(onFrame);
     }
   };
+  const fallback = () => update(containingFrame(e, v.currentTime));
   if (v.requestVideoFrameCallback) frame = v.requestVideoFrameCallback(onFrame);
-  else v.addEventListener('timeupdate', () => update(v.currentTime));
-  v.addEventListener('seeked', () => update(v.currentTime));
-  v.addEventListener('pause', () => update(v.currentTime));
+  else v.addEventListener('timeupdate', fallback);
+  v.addEventListener('seeking', () => { v.presented = null; });
+  v.addEventListener('seeked', () => {
+    if (v.presented == null) fallback();
+  });
+  v.addEventListener('ended', () => update(c.frames - 1));
   v.addEventListener(
     'emptied',
     () => {
@@ -266,7 +277,7 @@ function player() {
     },
     { once: true },
   );
-  update(v.currentTime);
+  fallback();
   marks();
 }
 function filterList() {
@@ -371,10 +382,16 @@ function editor(id, alt, caption = '') {
     rows = e.draft.cues,
     n = rows.findIndex((r) => r.id === id),
     row = alt || rows[n],
-    pos = at(e, fc(e, now(e)));
+    pos = at(e, cursor(e));
   $('#timeline')?.pause();
-  const a = row?.in ?? lastMark?.in ?? Math.min(pos, c.end - 1);
-  const b = row?.out ?? lastMark?.out ?? Math.min(c.end, rows.find((x) => x.in > a)?.in ?? c.end, a + 2000);
+  const endMark = lastMark?.out;
+  // Marking out first should still open a usable, positive interval.
+  const start = endMark != null && endMark <= pos
+    ? Math.max(c.lead, endMark - 2000, rows.findLast(x => x.out <= endMark)?.out ?? c.lead)
+    : pos;
+  const a = row?.in ?? lastMark?.in ?? start;
+  const b = row?.out ?? endMark ?? Math.min(c.end, rows.find((x) => x.in > a)?.in ?? c.end, a + 2000);
+  if (!row && b <= a) throw Error('Choose a free interval before the out point or set a new in point.');
   const flags = e.languageChecks.find((r) => r.id === id);
   const arrows = ['ArrowUp', 'ArrowDown'];
   const shortcuts = arrows.map((key) => 'Shift+' + key).join(' ');
@@ -648,12 +665,17 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     nudge: (delta) => {
       const e = state.ep,
         c = e.results.conform.clock;
-      seekFrame(e, Math.min(c.frames - 1, fc(e, now(e)) + Number(delta)));
+      seekFrame(e, Math.min(c.frames - 1, cursor(e) + Number(delta)));
     },
     mark: (key) => {
       const e = state.ep;
       $('#timeline').pause();
-      lastMark = { ...lastMark, [key]: at(e, fc(e, now(e))) };
+      const c = e.results.conform.clock;
+      const point = at(e, key === 'out' && $('#timeline').ended ? c.frames : cursor(e));
+      if (key === 'out' && point <= c.lead) throw Error('Move beyond the first frame before marking out.');
+      if (key === 'in' && lastMark?.out <= point) lastMark = null;
+      if (key === 'out' && lastMark?.in >= point) lastMark = null;
+      lastMark = { ...lastMark, [key]: point };
       marks();
     },
     stepTime: (name, button) => adjust(button.form.elements[name], Number(button.dataset.step)),
@@ -665,7 +687,8 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       if (name === 'both') {
         if (lastMark?.in != null) f.start.value = lastMark.in;
         if (lastMark?.out != null) f.end.value = lastMark.out;
-      } else f[name].value = at(e, fc(e, now(e)));
+      } else f[name].value = name === 'end' && $('#timeline').ended
+        ? e.results.conform.clock.end : at(e, cursor(e));
       menu().dataset.dirty = 'yes';
       speed();
       storeCue();
@@ -708,10 +731,12 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     splitLine: async (id) => {
       const r = fromLine(),
         e = state.ep;
-      const t = at(e, fc(e, now(e))),
+      const t = at(e, cursor(e)),
         mid = t > r.in && t < r.out ? t : at(e, fc(e, (r.in + r.out) / 2));
       const where = $('[name=en]').selectionStart;
-      if (!where || where >= r.en.length || mid <= r.in || mid >= r.out)
+      const [num, den] = e.results.conform.clock.fps;
+      if (!r.en.slice(0, where).trim() || !r.en.slice(where).trim() ||
+          Math.min(mid - r.in, r.out - mid) * num < 1000 * den)
         throw Error(
           'Place the cursor inside the English text. Leave at least one frame on each side of the split.',
         );

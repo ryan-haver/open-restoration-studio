@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import json
-from .core import fingerprint, ident, now, number, one, require, text
+from .core import fingerprint, mix_samples, ident, now, number, one, require, text
 from .language import approved
 from .local_models import choose, PRESETS
 from .treatments import signed as picture_signed
@@ -198,6 +198,11 @@ def take_rows(job):
     return json.loads(job["result"])["takes"]
 
 
+def fit_ms(start, samples, out_ms):
+    """Any positive sample overrun needs review, even below half a millisecond."""
+    return (start + samples + 47) // 48 - out_ms
+
+
 def choose_take(st, ep, p):
     work_ready(ep)
     d = ep["draft"]
@@ -224,7 +229,7 @@ def choose_take(st, ep, p):
     require(
         length > 480
         and 0 <= sample
-        and sample + length <= st.results(ep)["conform"]["clock"]["end"] * 48,
+        and sample + length <= mix_samples(st.results(ep)["conform"]["clock"]),
         "Trim or shift this take so it fits the program.",
     )
     require(
@@ -246,7 +251,7 @@ def choose_take(st, ep, p):
         source=take["kind"],
         scope=take["profile"]["scope"],
         when=now(),
-        fitMs=round((sample + length) / 48) - row["out"],
+        fitMs=fit_ms(sample, length, row["out"]),
         clip=take["clipped"],
         operator=text(p.get("reviewer"), 72),
     )

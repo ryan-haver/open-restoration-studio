@@ -31,6 +31,7 @@ def verify(path, expected):
             in (
                 {"manifest.json", "master.mkv"},
                 {"manifest.json", "master.mkv", "english.srt", "english.ass"},
+                {"manifest.json", "master.mkv", "english.srt"},
             ),
             "Unexpected, duplicate or missing package entries.",
         )
@@ -58,7 +59,9 @@ def verify(path, expected):
             and doc.get("goal") in ("picture", "english", "dub")
             and type(doc.get("files")) is dict
             and set(doc["files"]) == set(names) - {"manifest.json"}
-            and (doc["goal"] == "picture") == ("english.srt" not in names),
+            and (doc["goal"] == "picture") == ("english.srt" not in names)
+            and (doc.get("omittedASS") == "timing")
+            == ("english.srt" in names and "english.ass" not in names),
             "Manifest and package do not agree.",
         )
         for name, item in doc["files"].items():

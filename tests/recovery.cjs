@@ -48,8 +48,13 @@ async function download(page, fn) {
   };
 }
 const button = (p, name) => p.getByRole('button', { name, exact: true });
-async function open(browser, base) {
+async function open(browser, base, denyPreferences = false) {
   const page = await browser.newPage({ viewport: { width: 1270, height: 812 } });
+  if (denyPreferences) await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Browser storage disabled', 'SecurityError'); },
+    });
+  });
   page.setDefaultTimeout(10000);
   page.on('pageerror', (e) => issues.push(e.message.slice(0, 120)));
   await page.goto(base + '/#cut=E001&f=27&panel=audio');
@@ -125,6 +130,13 @@ async function restoreNotes(page, file, allow = false) {
     args: ['--mute-audio', '--disable-background-networking', '--autoplay-policy=no-user-gesture-required'],
   });
   try {
+    const denied = await open(browser, origins[0], true);
+    await denied.click('[data-panel=notes]');
+    await denied.click('#author');
+    await denied.getByLabel('Name on new notes').fill('Guest reviewer');
+    await button(denied, 'Save name').click();
+    assert.match(await denied.locator('#author').innerText(), /Guest reviewer/);
+    await denied.close();
     const source = await open(browser, origins[0]);
     const audit = require('./accessibility.cjs');
     for (const view of ['Easy', 'Advanced']) {
@@ -138,7 +150,9 @@ async function restoreNotes(page, file, allow = false) {
     await source.locator('#prevCue').click();
     assert.equal(await source.locator('#seek').inputValue(), '26');
     await source.locator('#repeatCue').click();
+    await button(source, 'Easy').click();
     await button(source, 'Stop loop').click();
+    await button(source, 'Advanced').click();
     await source.locator('#seek').focus();
     await source.keyboard.press('Home');
     await source.locator('#nextCue').click();

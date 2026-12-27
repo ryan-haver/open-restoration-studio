@@ -94,6 +94,22 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
             zf.writestr("studio-take.wav", b"not part of the package")
         self.assertRaises(ValueError, verify, self.archive, self.pin)
 
+    async def test_explicit_srt_only_for_unrepresentable_edges(self):
+        self.result["english"].update(assAvailable=False, ass=None)
+        del self.files["english.ass"]
+        doc = handoff.manifest(self.result)
+        self.assertEqual(doc["omittedASS"], "timing")
+        self.assertEqual(set(doc["files"]), {"english.srt", "master.mkv"})
+        with patch.object(master, "verify_plan"):
+            approved = handoff.authorize(
+                self.ep, dict(master=self.result, language=dict(assAvailable=False)),
+                "edition", fingerprint(doc),
+            )
+        self.assertEqual(await self.build(approved), doc)
+        del doc["omittedASS"]
+        with self.assertRaises(ValueError):
+            await self.build(doc)
+
     async def test_picture_only_and_dub(self):
         for goal in ("picture", "dub"):
             doc = handoff.manifest(

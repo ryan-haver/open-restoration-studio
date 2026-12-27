@@ -99,6 +99,7 @@ export async function api(path, body) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok)
     throw Error(data.error || 'Unable to complete this request. Check file size, disk space and connection.');
+  if (body !== undefined) window.dispatchEvent(new Event('studio-change'));
   return data;
 }
 export function action(name, opts = {}, ep = state.ep) {

@@ -278,7 +278,9 @@ def board(root, inbox, hosts, stop=None, config=None):
 
     @routes.post("/v1/projects")
     async def addproject(req):
-        return web.json_response(store.project(await req.json()), status=201)
+        data = await req.json()
+        create = store.setup_project if "requestId" in data else store.project
+        return web.json_response(create(data), status=201)
 
     @routes.post("/v1/projects/{key}/episodes")
     async def addcut(req):

@@ -190,7 +190,7 @@ function fit() {
   const m = timing();
   if (!m) return;
   const v = $('#fit'),
-    delta = Math.round(m.start + m.length - m.r.out);
+    delta = Math.ceil((Math.round(m.length * 48) + (m.start - m.r.out) * 48) / 48);
   v.className = m.start < 0 || delta > 0 || m.length <= 10 ? 'warn' : 'muted';
   v.textContent =
     m.start < 0 || m.length <= 10
@@ -248,14 +248,17 @@ function mix(e, lines, have) {
   const d = e.draft,
     r = e.results.mix,
     bed = list(e, 'effects'),
-    s = e.signatures.mix,
-    c = e.results.conform.clock;
+    s = e.signatures.mix;
   const selected = Object.values(d.selected);
+  const late = (x) => {
+    const choice = d.selected[x.id];
+    return choice.start + choice.samples > x.out * 48;
+  };
   const problems = lines.filter(
     (x) =>
       !d.selected[x.id] ||
       d.selected[x.id].clip ||
-      d.selected[x.id].fitMs > 0 ||
+      late(x) ||
       d.selected[x.id].scope !== 'release',
   );
   const cueNames = new Map(lines.map((x, i) => [x.id, i + 1 + ' · ' + x.speaker]));
@@ -293,10 +296,10 @@ function mix(e, lines, have) {
        : ''
  }
  </section>
- ${problems.length ? `<details><summary>Check ${problems.length} lines</summary><div class="cues">${problems.map((x) => button(cueNames.get(x.id) + ' · ' + (!d.selected[x.id] ? 'Needs take' : d.selected[x.id].clip ? 'Clipped' : d.selected[x.id].fitMs > 0 ? 'Overrun' : 'Review only'), 'voiceLine', x.id, 'tight')).join('')}</div></details>` : ''}</div>
+ ${problems.length ? `<details><summary>Check ${problems.length} lines</summary><div class="cues">${problems.map((x) => button(cueNames.get(x.id) + ' · ' + (!d.selected[x.id] ? 'Needs take' : d.selected[x.id].clip ? 'Clipped' : late(x) ? 'Overrun' : 'Review only'), 'voiceLine', x.id, 'tight')).join('')}</div></details>` : ''}</div>
  <div class="stack">
  <section class="panel stack">
- <h2>Music & effects</h2><small>Use a licensed, dialogue-free stereo WAV or FLAC from file zero. This program needs ${(c.end * 48).toLocaleString()} samples at 48 kHz after conversion, including initial silence.</small>
+ <h2>Music & effects</h2><small>Use a licensed, dialogue-free stereo WAV or FLAC from file zero. This program needs ${e.mixSamples.toLocaleString()} samples at 48 kHz after conversion, including initial silence.</small>
  ${d.bed ? `<p>${h(bed.find((a) => a.id === d.bed.asset)?.name)} · Confirmed by ${h(d.bed.reviewer)}</p><div class="actions">${link('Original', original(d.bed.asset), 'tight')}${button('Detach', 'clearBed', '', 'plain tight')}</div>` : ''}
  <div>${button('Import stem', 'uploadBed')}<input type="file" id="effectsInput" accept=".wav,.flac" hidden></div>
  ${bed.length ? `<details ${!d.bed ? 'open' : ''}><summary>Choose stem</summary>${form('bed', select('Music and effects', 'asset', options(bed), d.bed?.asset || bed[0].id) + allowed() + reviewer() + check('I confirm the rights, absence of dialogue and full program alignment.', 'checked', false, true) + submit('Use stem'))}</details>` : ''}
@@ -427,6 +430,7 @@ export function initVoice(ctx) {
       );
     },
     alignOnset: (id) => {
+      playbackCleanup();
       const f = $('[data-form=selectTake]'),
         s = take(id).suggestion;
       for (const k of ['trim', 'tail', 'offset']) f.elements[k].value = s[k];

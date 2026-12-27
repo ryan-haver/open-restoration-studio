@@ -1,4 +1,5 @@
 import {
+  $,
   state,
   h,
   chip,
@@ -30,7 +31,7 @@ export function destination(e) {
         select('Original audio label', 'audioTag', b.audioTags, d.audioTag || 'und') +
         '<small>Choose a language after listening. An unconfirmed track keeps a neutral label. The original sound stays selectable and plays by default.</small>' +
         check('Also embed the styled ASS track when delivering English', 'styled', !!d.styled) +
-        '<small>English includes separate SRT and ASS files. Changing settings requires a new master check and pauses automation. Earlier files remain in History.</small>' +
+        '<small>English includes SRT and, when the timing matches, ASS. Changing settings requires a new master check and pauses automation. Earlier files remain in History.</small>' +
         submit('Save delivery settings'),
     ),
   );
@@ -39,6 +40,8 @@ export function blocked(e) {
   if (!e.results.render || !e.signatures.picture) return ['picture', 'Review and approve the picture first'];
   if (e.goal !== 'picture' && (!e.draft.cues.length || !e.signatures.language))
     return ['english', 'Review and approve the English cues first'];
+  if (e.goal !== 'picture' && e.draft.styled && e.results.language?.assAvailable === false)
+    return ['english', 'Adjust the cue times or disable styled delivery in settings'];
   if (e.goal === 'dub' && !e.includeMix) return ['voice', 'Approve a complete English mix first'];
   return null;
 }
@@ -68,7 +71,7 @@ export function delivery(e) {
     </div>` : '';
   const files = r
     ? `<div class="actions">${link(s ? 'Save approved MKV' : 'Download review copy', file('master', 'master.mkv'), bundle ? '' : 'primary')}
- ${eng ? link('English SRT', file('master', 'english.srt'), '', true) + link('English ASS', file('master', 'english.ass'), '', true) : ''}</div>`
+ ${eng ? link('English SRT', file('master', 'english.srt'), '', true) + (r.english?.assAvailable === false ? '<small>ASS omitted to preserve timing.</small>' : link('English ASS', file('master', 'english.ass'), '', true)) : ''}</div>`
     : '';
   const enabled = !problem && !running();
   const primary = problem
@@ -133,8 +136,10 @@ export function initDelivery({ handlers, forms, save, render }) {
   handlers.destination = () => destination(state.ep);
   forms.delivery = async (p) => {
     const d = state.ep.draft;
-    if (state.ep.goal !== p.goal || (d.audioTag || 'und') !== p.audioTag || !!d.styled !== !!p.styled)
-      await save('delivery', { ...p, styled: !!p.styled });
+    if (state.ep.goal === p.goal && (d.audioTag || 'und') === p.audioTag && !!d.styled === !!p.styled)
+      return closeDialog(true);
+    if ($('main [data-edited]') && !confirm('Discard the unfinished approval and change settings?')) return;
+    await save('delivery', { ...p, styled: !!p.styled });
     closeDialog(true);
     await render();
   };

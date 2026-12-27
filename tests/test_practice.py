@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from desk import cadence, language, media, practice
-from desk.core import digest
+from desk.core import Problem, code, digest, encode
 from desk.store import Store
 
 
@@ -18,6 +18,37 @@ class Practice(unittest.TestCase):
         self.root = Path(tmp.name)
         self.st = Store(self.root)
         self.addCleanup(lambda: self.st.close())
+
+    def test_no_stale_release_on_the_board(self):
+        setup = self.st.setup_project(dict(name="Series", mode="manual", language="English",
+                                           episode="First", requestId=code()))
+        e = self.st.get(setup["episode"])
+        e["versions"]["master"] = code()
+        e["signatures"]["release"] = {"verification": "legacy"}
+        with self.st.db:
+            self.st.sql("UPDATE episodes SET data=? WHERE id=?", encode(e), e["id"])
+        for row in (self.st.get(e["id"]), self.st.overview()["episodes"][0]):
+            self.assertNotIn("release", row["signatures"])
+            self.assertNotIn("master", row["versions"])
+
+    def test_setup_is_atomic_and_repeatable(self):
+        data = dict(name="Series", mode="manual", language="Cantonese",
+                    episode="   ", requestId=code())
+        with self.assertRaises(Problem):
+            self.st.setup_project(data)
+        self.assertEqual(self.st.overview()["projects"], [])
+        data["episode"] = "First"
+        first = self.st.setup_project(data)
+        self.st.close()
+        self.st = Store(self.root)
+        self.assertEqual(self.st.setup_project(data), first)
+        with self.assertRaises(Problem):
+            self.st.setup_project(dict(data, episode="Other"))
+        batch = self.st.setup_project(dict(data, requestId=code(), fromInbox=True))
+        self.assertNotIn("episode", batch)
+        board = self.st.overview()
+        self.assertEqual(len(board["projects"]), 2)
+        self.assertEqual([e["id"] for e in board["episodes"]], [first["episode"]])
 
     def test_rollback_exposes_no_half_created_project(self):
         prior = self.st.project(

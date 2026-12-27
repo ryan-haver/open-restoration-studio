@@ -15,9 +15,12 @@ def manifest(result):
     goal = result["goal"]
     names = ["master.mkv"]
     if goal in ("english", "dub"):
-        names.extend(("english.srt", "english.ass"))
+        names.append("english.srt")
+        if result["english"].get("assAvailable") is not False:
+            names.append("english.ass")
     clock = result["clock"]
     return dict(
+        **({"omittedASS": "timing"} if "english.srt" in names and "english.ass" not in names else {}),
         format="restoration-studio-delivery-v1",
         goal=goal,
         frames=clock["frames"],
@@ -57,7 +60,16 @@ def authorize(ep, results, job, expected):
     )
     master.verify_plan(ep, results)
     if master.wants_text(ep["draft"]):
-        for ext in ("srt", "ass"):
+        omitted = result["english"].get("assAvailable") is False
+        if omitted:
+            require(
+                not ep["draft"].get("styled")
+                and result["english"].get("ass") is None
+                and "english.ass" not in result["files"]
+                and results["language"].get("assAvailable") is False,
+                "The approved subtitle formats changed.",
+            )
+        for ext in (("srt",) if omitted else ("srt", "ass")):
             require(
                 result["english"][ext] == result["files"]["english." + ext]["sha"],
                 "The English sidecars differ from the verified edition.",

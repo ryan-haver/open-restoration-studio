@@ -346,10 +346,18 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
         !confirm('Save a new shot version and review another sample? Earlier versions stay in History.')
       )
         return;
-      await save('shots', { ranges: draft });
+      const form = $('[data-form=recipe][data-edited]');
+      const fields = form && new FormData(form);
+      const saved = await save('shots', { ranges: draft });
       closeDialog(true);
       await render();
-      toast('Shot decisions saved. Create a sample to check them.');
+      const nextForm = $('[data-form=recipe]');
+      if (fields && nextForm && state.ep?.id === saved.id) {
+        for (const [name, value] of fields) nextForm.elements[name].value = value;
+        nextForm.dataset.edited = 'true';
+        estimate();
+        toast('Shot decisions saved. Your picture settings are still unsaved.');
+      } else toast('Shot decisions saved. Create a sample to check them.');
     },
   });
   Object.assign(forms, {

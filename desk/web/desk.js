@@ -69,7 +69,24 @@ function schedule() {
     (state.desk?.jobs.some(active) || state.desk?.backup.busy || state.pending || state.transient)
   )
     ticker = setTimeout(tick, 670);
+  else if (!state.offline && state.desk && !document.hidden)
+    ticker = setTimeout(tick, state.desk.team ? 15000 : 30000);
 }
+function wake() {
+  if (state.desk && !state.offline && !document.hidden) {
+    clearTimeout(ticker);
+    ticker = setTimeout(tick, 150);
+  }
+}
+// Other tabs only need an invalidation signal. Fetch board data using
+// this tab's own session, with polling as a fallback across devices.
+try {
+  const updates = new BroadcastChannel('studio-projects');
+  updates.onmessage = wake;
+  window.addEventListener('studio-change', () => updates.postMessage(null));
+} catch { /* Polling also works where channels are unavailable. */ }
+window.addEventListener('focus', wake);
+document.addEventListener('visibilitychange', wake);
 async function tick() {
   if (state.busy || menu().open || capturing()) {
     schedule();
@@ -81,9 +98,12 @@ async function tick() {
     const data = await api('desk');
     if (serial !== token) return;
     if (state.busy || menu().open || capturing()) return schedule();
+    const changed = ['projects', 'episodes', 'jobs', 'paused', 'hold', 'fault', 'team', 'backup']
+      .some(k => JSON.stringify(state.desk[k]) !== JSON.stringify(data[k]));
     state.transient = false;
     state.desk = data;
     headers();
+    if (!changed && !state.pending && !data.jobs.some(active)) return schedule();
     if (state.page === 'activity') {
       const current = document.activeElement;
       $('#main').innerHTML = activity();
@@ -109,15 +129,20 @@ async function tick() {
           if (!state.pending) toast('The job changed. Save your draft before refreshing.');
           state.pending = true;
         } else {
-          await render();
+          await render(true);
           return;
         }
       } else if (job && active(job) && $('#busy')) $('#busy').innerHTML = jobBox(job);
     } else if (state.page === 'project') refreshSeries();
-    else if (state.page !== 'activity' && !data.jobs.some(active)) {
+    else if (state.page !== 'activity' && changed) {
       const field = $('#findProjects');
       const returnFocus = field && field === document.activeElement;
-      await render();
+      const query = field?.value;
+      await render(true);
+      if (query && $('#findProjects')) {
+        $('#findProjects').value = query;
+        filterProjects();
+      }
       if (returnFocus) $('#findProjects')?.focus({ preventScroll: true });
     }
   } catch (err) {
@@ -126,26 +151,29 @@ async function tick() {
   }
   schedule();
 }
-async function render() {
+async function render(background = false) {
   const s = ++token;
   clearTimeout(ticker);
-  clearError();
-  const loc = location.hash.slice(1).split('/');
+  const [page, id, panel] = location.hash.slice(1).split('/');
   const b = await api('desk');
   if (s !== token) return;
-  const [page, id, panel] = loc;
+  const episodeData = page === 'episode' ? await api('episodes/' + id) : null;
+  if (s !== token) return;
+  // A user can start editing, uploading or recording while the read is in flight.
+  // Leave both the DOM and its episode revision intact until the next safe read.
+  if (background && (state.busy || menu().open || capturing() || uploads || $('[data-edited]'))) {
+    state.pending = true;
+    return schedule();
+  }
+  clearError();
   state.desk = b;
   state.page = page || 'home';
-  state.ep = null;
+  state.ep = episodeData;
   state.pending = false;
   state.transient = false;
   let markup;
-  if (page === 'episode') {
-    const episodeData = await api('episodes/' + id);
-    if (s !== token) return;
-    state.ep = episodeData;
-    markup = episode(panel);
-  } else if (page === 'project') markup = project(id);
+  if (page === 'episode') markup = episode(panel);
+  else if (page === 'project') markup = project(id);
   else if (page === 'activity') markup = activity();
   else markup = home();
   headers();
@@ -186,13 +214,54 @@ async function wrap(fn) {
     schedule();
   }
 }
+// Only reuse a save when the server confirmed that revision and the queue
+// failed. Re-read before retrying in case only the response was lost.
+const retry = new WeakMap();
+function acceptedJob(fresh, before, kind) {
+  const previous = new Set(before.jobs.map(job => job.id));
+  return fresh.jobs.some(j => j.kind === kind && j.rev === before.rev && !previous.has(j.id));
+}
 async function save(name, p, ep = state.ep) {
+  const command = JSON.stringify([name, p]);
+  const pending = retry.get(ep);
+  if (pending && pending.name === name) {
+    const fresh = await api('episodes/' + ep.id);
+    if (acceptedJob(fresh, pending.saved, pending.kind)) {
+      await render();
+      throw Error('The earlier job was received. Check Activity before starting another.');
+    }
+    if (fresh.rev !== pending.saved.rev)
+      throw Error('This episode changed. Review the latest version before saving.');
+    if (pending.saved.command === command) return pending.saved;
+    ep = fresh;
+  }
   const { rev } = await action(name, p, ep);
-  return { ...ep, rev };
+  return { ...ep, rev, command, savedAction: name };
 }
 async function run(kind, e = state.ep) {
-  await action('queue', { kind }, e);
-  await render();
+  const serial = token;
+  try {
+    await action('queue', { kind }, e);
+  } catch (error) {
+    if (serial !== token || state.ep?.id !== e.id) throw error;
+    if (e.command) retry.set(state.ep, { name: e.savedAction, saved: e, kind });
+    const fresh = await api('episodes/' + e.id).catch(() => null);
+    if (serial !== token) throw error;
+    if (!fresh) throw Error('Connection lost. Check Activity before retrying the job.');
+    if (acceptedJob(fresh, e, kind)) {
+      await render();
+      toast('The job is already in Activity. Check its status there.');
+      return;
+    }
+    if (e.command && fresh.rev === e.rev) {
+      await render();
+      if (state.ep?.id === e.id && state.ep.rev === e.rev)
+        retry.set(state.ep, { name: e.savedAction, saved: e, kind });
+      throw Error('Settings saved. The job did not start. ' + error.message);
+    }
+    throw error;
+  }
+  if (serial === token) await render();
 }
 async function upload(fileData, role = 'source') {
   if (!fileData) return;
@@ -229,6 +298,7 @@ async function upload(fileData, role = 'source') {
     uploads = null;
     status.innerHTML = '';
   });
+  window.dispatchEvent(new Event('studio-change'));
   await render();
 }
 function history() {
@@ -341,16 +411,20 @@ for (const command of ['cancel', 'retry', 'pause', 'resume'])
     await render();
   };
 const forms = {
-  new: async (p) => {
-    const project = await api('projects', p);
-    if (p.fromInbox) {
-      closeDialog(true);
-      location.hash = '#project/' + project.id;
-      return;
+  new: async (p, form) => {
+    for (const key of ['name', 'language', ...(p.fromInbox ? [] : ['episode'])]) {
+      p[key] = p[key].trim();
+      if (!p[key]) {
+        form.elements[key].focus();
+        throw Error({ name: 'Enter a project name.', language: 'Enter the spoken language.',
+          episode: 'Enter a first episode title.' }[key]);
+      }
     }
-    const e = await api('projects/' + project.id + '/episodes', { name: p.episode });
+    form.dataset.requestId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      n => n.toString(16).padStart(2, '0')).join('');
+    const project = await api('projects', { ...p, requestId: form.dataset.requestId });
     closeDialog(true);
-    await go(next(e, 'media'));
+    await go(project.episode ? next({ id: project.episode }, 'media') : '#project/' + project.id);
   },
   episode: async (p) => {
     const e = await api('projects/' + p.project + '/episodes', p);
@@ -358,7 +432,9 @@ const forms = {
     await go(next(e, 'media'));
   },
   mode: async (p) => {
-    if (state.ep.draft.mode !== p.mode) await save('mode', p);
+    if (state.ep.draft.mode === p.mode) return closeDialog(true);
+    if ($('main [data-edited]') && !confirm('Discard unsaved edits and change operating mode?')) return;
+    await save('mode', p);
     closeDialog(true);
     await render();
   },

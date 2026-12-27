@@ -124,15 +124,24 @@ def parse_srt(path, clock):
         return ((h * 60 + m) * 60 + s) * 1000 + v
 
     result = []
-    for i, raw in enumerate(re.split(r"\n[ \t]*\n", data), 1):
+    blocks = re.split(r"\n(?:[ \t]*\n)+", data)
+    offset = 0
+    for i, raw in enumerate(blocks, 1):
+        block_start = data.index(raw, offset)
+        offset = block_start + len(raw)
         lines = raw.split("\n")
-        if lines[0].isdecimal():
+        numbered = lines[0].strip().isdecimal()
+        if numbered:
             lines.pop(0)
         require(
             len(lines) >= 2 and lines[0].count("-->") == 1,
             f"Check the time range of subtitle {i}.",
         )
         a, b = map(at, lines[0].split("-->"))
+        for index, line in enumerate(lines[1:], 1):
+            if re.match(r"^\s*\d+:\d+:\d+.*?-->", line):
+                n = data.count("\n", 0, block_start) + int(numbered) + index + 1
+                raise Problem(f"Missing blank line before the subtitle at line {n}.")
         result.append({"in": a, "out": b, "en": "\n".join(lines[1:])})
     return validate_cues(result, clock["end"], clock["lead"])
 
@@ -189,7 +198,35 @@ def sign(ep, results, p):
     return sig
 
 
-def output_ass(rows, aspect):
+def first_picture(t, clock):
+    """First picture whose millisecond timestamp is at or beyond an edge."""
+    num, den = clock["fps"]
+    # Integer cross product for round-half-up display timestamps.
+    delta = 2 * (t - clock["lead"]) - 1
+    index = -((-delta * num) // (2000 * den))
+    return min(clock["frames"], max(0, index))
+
+
+def ass_edge(t, clock):
+    lo = t // 10 * 10
+    nearest = ((t + 5) // 10) * 10
+    if clock and first_picture(t, clock) != first_picture(nearest, clock):
+        return lo if nearest > t else lo + 10
+    return nearest
+
+
+def aligned_ass(rows, clock):
+    return all(
+        ass_edge(row["in"], clock) < ass_edge(row["out"], clock)
+        and all(
+            first_picture(t, clock) == first_picture(ass_edge(t, clock), clock)
+            for t in (row["in"], row["out"])
+        )
+        for row in rows
+    )
+
+
+def output_ass(rows, aspect, clock=None):
     width = round(F(*aspect) * 1080)
     header = f"""[Script Info]
 Title: English
@@ -210,7 +247,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
     def asstime(t):
-        value = stamp(((t + 5) // 10) * 10, ".")[:-1]
+        value = stamp(ass_edge(t, clock), ".")[:-1]
         hour, tail = value.split(":", 1)
         return f"{int(hour)}:{tail}"
 
@@ -233,9 +270,12 @@ def prepare(spec, out, report):
     flags = checks(rows, c)
     sub = out / "english.srt"
     sub.write_text(srt(rows), encoding="utf8", newline="\n")
-    (out / "english.ass").write_text(
-        output_ass(rows, c["aspect"]), encoding="utf8", newline="\n"
-    )
+    unsupported = [i for i, row in enumerate(rows, 1) if not aligned_ass([row], c)]
+    styled = not unsupported
+    if styled:
+        (out / "english.ass").write_text(
+            output_ass(rows, c["aspect"], c), encoding="utf8", newline="\n"
+        )
     actual = parse_srt(sub, c)
     require(
         [(r["in"], r["out"], r["en"]) for r in actual]
@@ -252,13 +292,16 @@ def prepare(spec, out, report):
         dict(
             cues=len(rows),
             checks=flags,
-            precision=dict(srt="1 ms", ass="10 ms, nearest"),
+            unsupportedASSCues=unsupported,
+            precision=dict(srt="1 ms", ass="10 ms, frame-aware" if styled else "unrepresentable"),
             language=spec["episode"]["language"],
         ),
     )
     return dict(
         checks=flags,
         count=len(rows),
+        assAvailable=styled,
+        firstUnsupportedASS=unsupported[0] if unsupported else None,
         rowsDigest=fingerprint(rows),
         termsDigest=fingerprint(d["glossary"]),
     )
