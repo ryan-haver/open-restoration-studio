@@ -227,6 +227,11 @@ const run = async () => {
     await p.keyboard.press('Control+k');
     await p.locator('#jumpQuery').fill('episode northern');
     await audit(p, 'Quick switch');
+    await p.keyboard.press('Escape');
+    await p.locator('dialog[open]').waitFor({state: 'detached'});
+    assert.equal(p.url(), episodeUrl);
+    await p.keyboard.press('Control+k');
+    await p.locator('#jumpQuery').fill('episode northern');
     assert.equal(await p.locator('#jumpList a').count(), 1);
     await p.keyboard.press('ArrowDown');
     await p.keyboard.press('Enter');

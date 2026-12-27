@@ -146,7 +146,10 @@ export function quickSwitch() {
   query.oninput = draw;
   query.onkeydown = event => {
     if (event.isComposing) return;
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeDialog(true);
+    } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       list.firstElementChild?.focus();
     } else if (event.key === 'Enter') {
