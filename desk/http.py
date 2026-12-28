@@ -376,7 +376,7 @@ def board(root, inbox, hosts, stop=None, config=None):
             return web.json_response(compare(store, ep, p.get("seq")))
         if action == "findTranslation":
             from .notes import memory
-            return web.json_response({"matches": memory(store, ep, p.get("source"))})
+            return web.json_response({"matches": memory(store, ep, p.get("source"), p.get("similar") is True)})
         if action == "previewNotes":
             rows, receipt = continuity.preview(
                 store, ep, store.results(ep), p.get("item")

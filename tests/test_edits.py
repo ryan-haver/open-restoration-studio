@@ -90,17 +90,29 @@ class Edits(unittest.TestCase):
         )
         ep = self.st.get(self.key)
         ep["draft"]["cues"] = [
-            {"id": "x", "in": 100, "source": "甲", "en": "A", "speaker": "B"}
+            {"id": "x", "in": 100, "source": "甲", "en": "A", "speaker": "B"},
+            {
+                "id": "y",
+                "in": 200,
+                "source": "When do we meet?",
+                "en": "When?",
+                "speaker": "C",
+            },
         ]
         ep["versions"]["language"] = "fixture"
         ep["signatures"]["language"] = {"digest": language.signed_basis(ep)}
         with self.st.db:
             self.st.update(ep, "fixture", {})
         self.assertEqual(notes.memory(self.st, other, "甲")[0]["english"], "A")
+        self.assertEqual(notes.memory(self.st, other, "When do we meet!"), [])
+        related = notes.memory(self.st, other, "When do we meet!", True)
+        self.assertEqual(related[0]["cue"], "y")
+        self.assertLess(related[0]["similarity"], 100)
         ep["signatures"] = {}
         with self.st.db:
             self.st.update(ep, "withdraw", {})
         self.assertFalse(notes.memory(self.st, other, "甲"))
+        self.assertFalse(notes.memory(self.st, other, "When do we meet!", True))
 
     def test_recover_matching_shot_only(self):
         from desk import editorial
@@ -131,6 +143,34 @@ class Edits(unittest.TestCase):
         self.edit("shots", ranges=[dict(first=0, end=50, use="scale")])
         with self.assertRaises(Problem):
             self.edit("restoreItem", seq=point, index=0, kind="shot", checked=True)
+
+    def test_project_forecast(self):
+        from desk import notes
+        from desk.core import code, encode
+
+        def insert(episode, status):
+            self.st.sql(
+                "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result,started,ended) "
+                "VALUES(?,?,1,'render',?,'','','',?,'2026-01-01T00:00:00','2026-01-01T00:00:12')",
+                code(),
+                episode,
+                status,
+                encode({"files": {"output": {"size": 120}}}),
+            )
+
+        with self.st.db:
+            insert(self.key, "queued")
+            insert(self.key, "failed")
+            for _ in range(2):
+                insert(self.key, "done")
+            self.assertNotIn("seconds", notes.forecast(self.st, self.project)[0])
+            insert(self.key, "done")
+            second = self.st.episode(self.project, dict(name="Two"))
+            insert(second["id"], "queued")
+            self.assertEqual(
+                notes.report(self.st, self.project)["queueForecast"],
+                [dict(kind="render", samples=3, queued=2, seconds=24, outputBytes=240)],
+            )
 
     def test_hold_survives_restore(self):
         from desk import notes

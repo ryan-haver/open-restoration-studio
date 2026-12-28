@@ -1,11 +1,13 @@
 """Shared continuity records and episode findings outside undoable media edits."""
 
-from datetime import date
+from collections import Counter
+from datetime import date, datetime
+from statistics import median
 import json
 import unicodedata
 
 from studio_access import CURRENT
-from . import language
+from . import language, regions
 from .core import Conflict, Problem, code, encode, now, number, one, require, text
 
 SCHEMA = """
@@ -93,6 +95,13 @@ def edit(st, ep, action, p):
                 ),
                 severity=one(p.get("severity"), ("block", "review", "note")),
             )
+            if p.get("area") is not None:
+                ref = st.results(ep)["conform"]
+                require(
+                    p.get("reference") == item["reference"],
+                    "Mark the current reference.",
+                )
+                item["area"] = regions.box(p["area"], *ref["localSize"])
             rows.append(item)
         else:
             state = one(p.get("state"), ("open", "recheck", "closed"))
@@ -136,6 +145,45 @@ def edit(st, ep, action, p):
     else:
         # A notebook reply does not supersede an in-flight media render.
         st.record(ep, action, receipt)
+
+
+def forecast(st, project):
+    """Estimate outstanding single-worker work from comparable finished jobs."""
+    pending = list(
+        st.sql(
+            "SELECT j.kind FROM jobs j JOIN episodes e ON e.id=j.episode "
+            "WHERE e.project=? AND j.state='queued' ORDER BY j.queued",
+            project,
+        )
+    )
+    estimates = []
+    for kind, count in Counter(row[0] for row in pending).items():
+        samples = []
+        for started, ended, result in st.sql(
+            "SELECT j.started,j.ended,j.result FROM jobs j JOIN episodes e ON e.id=j.episode "
+            "WHERE e.project=? AND j.state='done' AND j.kind=? AND j.started IS NOT NULL "
+            "AND j.ended IS NOT NULL AND j.result IS NOT NULL ORDER BY j.ended DESC LIMIT 20",
+            project,
+            kind,
+        ):
+            seconds = (
+                datetime.fromisoformat(ended) - datetime.fromisoformat(started)
+            ).total_seconds()
+            files = json.loads(result).get("files")
+            if (
+                seconds > 0
+                and files
+                and all(type(f.get("size")) is int for f in files.values())
+            ):
+                samples.append((seconds, sum(f["size"] for f in files.values())))
+        item = dict(kind=kind, queued=count, samples=len(samples))
+        if len(samples) >= 3:
+            item.update(
+                seconds=round(median(s[0] for s in samples) * count, 2),
+                outputBytes=round(median(s[1] for s in samples) * count),
+            )
+        estimates.append(item)
+    return estimates
 
 
 def report(st, project):
@@ -193,6 +241,7 @@ def report(st, project):
         project=project,
         jobs=jobs,
         assetBytes=assets,
+        queueForecast=forecast(st, project),
         episodes=rows,
         total={k: sum(r[k] for r in rows) for k in ("holds", "cues", "selected")},
     )
@@ -202,9 +251,16 @@ def normalized(s):
     return " ".join(unicodedata.normalize("NFC", s).casefold().split())
 
 
-def memory(st, ep, value):
+def pairs(value):
+    return Counter(zip(value, value[1:], strict=False))
+
+
+def memory(st, ep, value, similar=False):
     query = normalized(text(value, 800, lines=True))
     matches = []
+    related = []
+    # Prefer exact matches. Compare adjacent characters even in unspaced scripts.
+    query_pairs = pairs(query) if similar and 4 <= len(query) <= 160 else None
     for row in st.sql(
         "SELECT data FROM episodes WHERE project=? AND id<>? ORDER BY rowid",
         ep["project"],
@@ -214,17 +270,41 @@ def memory(st, ep, value):
         if other["language"] != ep["language"] or not language.approved(other):
             continue
         for cue in other["draft"]["cues"]:
-            if cue["en"] and normalized(cue["source"]) == query:
-                matches.append(
+            if not cue["en"]:
+                continue
+            source = normalized(cue["source"])
+            exact = source == query
+            if not exact:
+                if (
+                    not query_pairs
+                    or not len(query) * 0.6 <= len(source) <= len(query) * 1.6
+                ):
+                    continue
+                common = (query_pairs & pairs(source)).total()
+                score = 2 * common / (len(query) + len(source) - 2)
+                if score < 0.72:
+                    continue
+            item = dict(
+                episode=other["name"],
+                revision=other["rev"],
+                cue=cue["id"],
+                start=cue["in"],
+                speaker=cue["speaker"],
+                english=cue["en"],
+            )
+            if exact:
+                matches.append(item)
+                if len(matches) == 50:
+                    return matches
+            else:
+                related.append(
                     dict(
-                        episode=other["name"],
-                        revision=other["rev"],
-                        cue=cue["id"],
-                        start=cue["in"],
-                        speaker=cue["speaker"],
-                        english=cue["en"],
+                        item,
+                        source=cue["source"],
+                        similarity=min(99, round(score * 100)),
                     )
                 )
-                if len(matches) >= 50:
-                    return matches
+                related.sort(key=lambda x: -x["similarity"])
+                del related[10:]
+    matches.extend(related[: 50 - len(matches)])
     return matches

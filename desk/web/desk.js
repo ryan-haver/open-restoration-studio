@@ -401,6 +401,10 @@ const handlers = {
       '<p>'+data.episodes.length+' episodes · '+data.total.cues+' cues · '+data.total.selected+
       ' selected performances · '+data.total.holds+' holds</p><small>Logical asset references · '+bytes(data.assetBytes)+
       '. Repeated sources count separately.</small><p>'+h(Object.entries(data.jobs).map(([k,n])=>k+' '+n).join(' · '))+'</p>'+
+      (data.queueForecast.length ? '<details><summary>Estimated queue time and output</summary>' +
+        '<small>Queued work only. Median of up to 20 recent jobs of each type in this project. Allow extra room for scratch, different shot lengths and other projects.</small>' +
+        data.queueForecast.map(x => '<p>'+h(x.kind)+' × '+x.queued+' · '+
+          (x.samples < 3 ? 'Needs three completed examples' : Math.ceil(x.seconds / 60)+' min · '+bytes(x.outputBytes)+' from '+x.samples+' samples')+'</p>').join('')+'</details>' : '') +
       button('Save report','downloadWorkload')+input('Filter assignments','assignments','','type="search"')+
       '<div id="assignments" class="cues">'+(rows.join('')||'No open findings.')+'</div>');
     handlers.downloadWorkload = () => download('workload-'+id+'.json',JSON.stringify(data,null,2));

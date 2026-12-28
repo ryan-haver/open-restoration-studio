@@ -97,11 +97,17 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal((await episode()).bible.entries[0].english, 'A');
   await click('QC');
   await p.getByText('New finding', {exact:true}).click();
+  await p.getByText('Mark a detail on the reference').click();
+  await click('Load reference frame');
+  await p.waitForFunction(() => document.querySelector('#markPreview img')?.naturalWidth > 0);
+  for (const [key,value] of Object.entries({x:2,y:3,w:19,h:24}))
+    await p.locator('[name=mark'+key+']').fill(String(value));
   await p.locator('[data-form=fileIssue] [name=note]').fill('Inspect opening frame');
   await click('File finding');
   await p.locator('dialog').waitFor({state:'hidden'});
   assert.equal((await episode()).issues.entries.length, 1);
-  events.push('shared series term, frame finding');
+  assert.deepEqual((await episode()).issues.entries[0].area,{x:2,y:3,w:19,h:24});
+  events.push('shared series term, annotated frame finding');
   const seek = async (seconds, label) => {
     await p.locator('#timeline').evaluate((v, t) => { v.currentTime = t; }, seconds);
     await p.waitForFunction((time) => !document.querySelector('#timeline').seeking &&
