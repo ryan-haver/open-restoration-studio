@@ -3,6 +3,7 @@ import {
   action,
   button,
   closeDialog,
+  clock,
   form,
   h,
   input,
@@ -14,6 +15,7 @@ import {
   toast,
 } from './ui.js';
 import { download } from './timing.js';
+import { guide } from './continuity.js';
 import { containingFrame } from './cue-review.js';
 
 const fields = {
@@ -23,6 +25,7 @@ const fields = {
   pronunciation: 'Pronunciation',
   dialect: 'Dialect or language',
   relations: 'Relationships',
+  address: 'Accepted forms of address separated by commas',
   usage: 'Register and speech patterns',
   context: 'Cultural and continuity notes',
 };
@@ -39,11 +42,13 @@ export const blocking = (e) =>
 
 function bible(e) {
   const rows = e.bible.entries;
+  const lookup = guide(rows);
+  const flagged = new Map(rows.map(x => [x.id, []]));
+  e.draft.cues.forEach((cue, index) => {
+    for (const { term, warning } of lookup(cue)) if (warning) flagged.get(term.id).push(index + 1);
+  });
   const list = rows.map((x) => {
-    const names = [x.source, ...x.aliases.split(',')].map((a) => a.trim()).filter(Boolean);
-    const flags = e.draft.cues.flatMap((c, i) =>
-      names.some((n) => c.source.includes(n)) && !c.en.includes(x.english) ? [i + 1] : [],
-    );
+    const flags = flagged.get(x.id);
     return `<details><summary>${h(x.source)} · ${h(x.english)} ${flags.length ? '· ' + flags.length + ' to check' : ''}</summary>
     ${Object.keys(fields)
       .filter((k) => x[k])
@@ -54,7 +59,7 @@ function bible(e) {
   });
   openDialog(
     'Series bible',
-    '<p>Shared across this project. Name checks use literal spelling and never replace dialogue.</p>' +
+    '<p>Shared across this project. Check names, aliases and forms of address in context. These suggestions never replace dialogue.</p>' +
       '<div class="actions">' +
       button('New entry', 'term') +
       button('Export bible', 'exportBible') +
@@ -229,6 +234,24 @@ function issues(e, from) {
   };
 }
 
+function queryFields(form) {
+  const { source, speaker, kind } = form.elements;
+  return { source: source.value, speaker: speaker.value, kind: kind.value, similar: true };
+}
+
+function currentQuery(form, query) {
+  const current = queryFields(form);
+  return current.source === query.source && current.speaker === query.speaker && current.kind === query.kind;
+}
+
+function clearMatches() {
+  const target = $('#matches');
+  if (!target) return;
+  target.replaceChildren();
+  delete target.matchesFound;
+  $('#matchCount').textContent = '';
+}
+
 export function initNotes({ handlers, forms, render }) {
   async function send(name, p, shared) {
     const e = state.ep;
@@ -279,17 +302,58 @@ export function initNotes({ handlers, forms, render }) {
     removeTerm: (id) =>
       confirm('Remove this entry for the entire project?') && send('removeTerm', { id }, true),
     findTranslation: async () => {
-      const target = $('#matches'),
-        source = $('[data-form=line] [name=source]').value;
-      const { matches } = await action('findTranslation', { source, similar: true });
-      if (!target.isConnected || source !== $('[data-form=line] [name=source]').value) return;
-      target.innerHTML =
-        matches
-          .map(
-            (x) =>
-              `<article>${x.similarity ? '<strong>Similar source · ' + x.similarity + '% overlap</strong><p>' + h(x.source) + '</p>' : '<strong>Exact source</strong>'}<small>${h(x.episode)} · r${x.revision} · ${x.start} ms · ${h(x.speaker)}</small><p>${h(x.english)}</p></article>`,
-          )
-          .join('') || 'No approved matching source lines in other episodes of this language.';
+      const form = $('[data-form=line]');
+      const target = $('#matches');
+      const query = queryFields(form);
+      if (!query.source.trim()) {
+        const field = form.elements.source;
+        const details = field.closest('details');
+        if (details) details.open = true;
+        field.focus();
+        throw Error('Enter source wording to compare approved translations.');
+      }
+      target.replaceChildren();
+      $('#matchCount').textContent = '';
+      const result = await action('findTranslation', query);
+      if (!target.isConnected || !currentQuery(form, query)) return;
+      const matches = result.matches;
+      target.matchesFound = { query, matches };
+      $('#matchCount').textContent = matches.length
+        ? 'Showing ' + matches.length + ' approved examples. Compare meaning and speaker before reusing wording.'
+        : 'No approved matching source lines in other episodes of this language.';
+      if (matches.length) target.innerHTML = '<div class="cues">' + matches.map((item, i) => {
+        const quality = item.similarity ? 'Similar source · ' + item.similarity + '% overlap' : 'Exact source';
+        return '<article><strong>' + quality + '</strong>' +
+          '<p>' + h(item.episode) + ' · r' + item.revision + ' · #' + item.number + ' · ' + clock(item.start) +
+          '<br>' + h(item.speaker || 'Unknown speaker') + ' · ' + h(item.kind || 'Unknown type') + '</p>' +
+          (item.warnings.length ? '<small class="warn">' + h(item.warnings.join(' · ')) + '</small>' : '') +
+          '<p>' + h(item.source) + '<br>' + h(item.english) + '</p>' +
+          (item.meaning ? '<small>Translation note · ' + h(item.meaning) + '</small>' : '') +
+          '<div>' + button('Use wording as draft', 'draftTranslation', i, 'tight') + '</div></article>';
+      }).join('') + '</div>';
+    },
+    draftTranslation: async (i) => {
+      const form = $('[data-form=line]');
+      const target = $('#matches');
+      const { matches, query } = target.matchesFound;
+      const item = matches[i];
+      const field = form.elements.en;
+      const before = field.value;
+      if (!currentQuery(form, query)) throw Error('Check approved translations again.');
+      if (before.trim() && before !== item.english &&
+          !confirm('Replace the English draft only? Check the new wording before saving.')) return;
+      const fresh = await action('findTranslation', query);
+      if (!target.isConnected || !currentQuery(form, query) || field.value !== before) return;
+      if (!fresh.matches.some((x) => x.episodeId === item.episodeId && x.revision === item.revision &&
+        x.edition === item.edition && x.cue === item.cue && x.english === item.english)) {
+        clearMatches();
+        throw Error('The approved example changed. Search again before using it.');
+      }
+      field.value = item.english;
+      form.elements.uncertain.checked = true;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.focus();
+      toast('Draft copied. Check the meaning, speaker and timing.');
     },
   });
   forms.saveTerm = (p) => send('saveTerm', p, true);
@@ -305,6 +369,7 @@ export function initNotes({ handlers, forms, render }) {
   };
   forms.replyIssue = (p) => send('replyIssue', p, false);
   document.addEventListener('input', (ev) => {
-    if (ev.target.closest('[data-form=line] [name=source]')) $('#matches')?.replaceChildren();
+    if (ev.target.closest('[data-form=line]') && ['source', 'speaker', 'kind'].includes(ev.target.name))
+      clearMatches();
   });
 }

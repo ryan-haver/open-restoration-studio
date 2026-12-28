@@ -23,6 +23,7 @@ FIELDS = (
     "pronunciation",
     "dialect",
     "relations",
+    "address",
     "usage",
     "context",
 )
@@ -271,11 +272,35 @@ def pairs(value):
     return Counter(zip(value, value[1:], strict=False))
 
 
-def memory(st, ep, value, similar=False):
+def speaker_aliases(st, project, speaker):
+    """Only use an alias when both names identify one unambiguous entry."""
+    if not speaker:
+        return set()
+    entries = book(st, "series." + project)["entries"]
+    groups = [
+        {
+            normalized(term)
+            for term in (x["source"], x["english"], *x.get("aliases", "").replace("，", ",").split(","))
+            if term.strip()
+        }
+        for x in entries
+    ]
+    matching = [group for group in groups if speaker in group]
+    if len(matching) != 1:
+        return {speaker}
+    counts = Counter(value for group in groups for value in group)
+    return {value for value in matching[0] if counts[value] == 1}
+
+
+def memory(st, ep, value, similar=False, *, speaker="", kind=""):
     query = normalized(text(value, 800, lines=True))
-    matches = []
+    who = normalized(text(speaker, 72, blank=True))
+    aliases = speaker_aliases(st, ep["project"], who)
+    one(kind, ("", *language.TYPES))
+    # Preserve stable episode order within a rank. A later episode may contain
+    # the same speaker even after fifty exact phrases in different contexts.
+    matches = [[] for _ in range(4)]
     related = []
-    # Prefer exact matches. Compare adjacent characters even in unspaced scripts.
     query_pairs = pairs(query) if similar and 4 <= len(query) <= 160 else None
     for row in st.sql(
         "SELECT data FROM episodes WHERE project=? AND id<>? ORDER BY rowid",
@@ -285,42 +310,50 @@ def memory(st, ep, value, similar=False):
         other = json.loads(row[0])
         if other["language"] != ep["language"] or not language.approved(other):
             continue
-        for cue in other["draft"]["cues"]:
-            if not cue["en"]:
+        for n, cue in enumerate(other["draft"]["cues"], 1):
+            if not cue["en"] or cue.get("uncertain"):
                 continue
             source = normalized(cue["source"])
             exact = source == query
             if not exact:
-                if (
-                    not query_pairs
-                    or not len(query) * 0.6 <= len(source) <= len(query) * 1.6
-                ):
+                if not query_pairs or not len(query) * 0.6 <= len(source) <= len(query) * 1.6:
                     continue
                 common = (query_pairs & pairs(source)).total()
                 score = 2 * common / (len(query) + len(source) - 2)
                 if score < 0.72:
                     continue
+            warnings = []
+            same_kind = not kind or cue.get("kind") == kind
+            same_speaker = not who or normalized(cue["speaker"]) in aliases
+            rank = (0 if same_kind else 2) + (0 if same_speaker else 1)
+            if exact and len(matches[rank]) == 50:
+                continue
+            if not same_speaker:
+                warnings.append("Different or unknown speaker")
+            if not same_kind:
+                warnings.append("Different or unknown cue type")
             item = dict(
                 episode=other["name"],
+                episodeId=other["id"],
                 revision=other["rev"],
+                edition=other["versions"]["language"],
                 cue=cue["id"],
+                number=n,
                 start=cue["in"],
                 speaker=cue["speaker"],
+                kind=cue.get("kind", ""),
+                meaning=cue.get("meaning", ""),
                 english=cue["en"],
+                source=cue["source"],
+                warnings=warnings,
             )
             if exact:
-                matches.append(item)
-                if len(matches) == 50:
-                    return matches
+                matches[rank].append(item)
             else:
-                related.append(
-                    dict(
-                        item,
-                        source=cue["source"],
-                        similarity=min(99, round(score * 100)),
-                    )
-                )
-                related.sort(key=lambda x: -x["similarity"])
+                item["similarity"] = min(99, round(score * 100))
+                related.append((rank, item))
+                related.sort(key=lambda x: (x[0], -x[1]["similarity"]))
                 del related[10:]
-    matches.extend(related[: 50 - len(matches)])
-    return matches
+    ordered = [item for bucket in matches for item in bucket]
+    ordered.extend(item for _, item in related)
+    return ordered[:50]
