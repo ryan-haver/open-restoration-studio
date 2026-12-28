@@ -25,6 +25,7 @@ import {
 
 import { bindPreview } from './cue-preview.js';
 import { at, fc, containingFrame, adjacentBoundary, feedback, normalize, reviewIndex, scopes } from './cue-review.js';
+import { initTracks, trackTools } from './parallel.js';
 import { initTiming, timingTools } from './timing.js';
 import { monitor, mount } from './monitor.js';
 import { overview } from './wave.js';
@@ -189,6 +190,7 @@ export function english(e) {
  ${link('Extracted SRT',file('conform','embedded.srt'))}
  ${button('Load source text','useEmbedded','source')+button('Load English text','useEmbedded','en')}</details>` : ''}
  ${cues.length ? timingTools() : ''}
+ ${e.signatures.language ? '' : trackTools(e)}
  <details><summary>Draft recovery</summary><small>On a private device you can keep unfinished subtitle text in this browser after closing the tab. Clear it before sharing the device.</small><div>${button(persist() ? 'Use tab only' : 'Keep on this device', 'persistCue')}</div></details>
  <div class="actions" id="recoveredCue" hidden></div><div class="actions">${practice ? button('Load practice subtitles', 'openSrt', e.practice.english, 'primary') : ''}${button('Add subtitle', 'cue', '', cues.length || practice ? '' : 'primary')}${button('Import SRT', 'pickSrt')}<input hidden id="subtitleFile" type="file" accept=".srt">
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? button('Add speaker notes', 'selectReview') + '<input hidden id="reviewReference" type="file" accept=".json">' : ''}</div>
@@ -646,6 +648,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
   };
   const change = (rows) => rep('cues', { cues: rows.sort((a, b) => a.in - b.in) });
   initTiming(handlers, forms, change);
+  initTracks(handlers, forms, change);
   handlers.persistCue = (_, btn) => {
     const k = keyFor(), keep = !persist(), data = unfinished();
     if (keep) {

@@ -37,7 +37,7 @@ function samples(patch, box) {
 }
 
 function template(patch, box) {
-  return samples(patch, box).map(i => patch.pixels[i]);
+  return samples(patch, box).map((i) => patch.pixels[i]);
 }
 
 function textured(values) {
@@ -72,7 +72,7 @@ function match(reference, patch, box) {
   if (!best || best.loss > 16) return { stop: 'Detail changed or became hidden' };
   if (Math.max(Math.abs(best.x - box.x), Math.abs(best.y - box.y)) === radius)
     return { stop: 'Motion reached the search limit' };
-  const other = candidates.find(c => Math.max(Math.abs(c.x - best.x), Math.abs(c.y - best.y)) > 1);
+  const other = candidates.find((c) => Math.max(Math.abs(c.x - best.x), Math.abs(c.y - best.y)) > 1);
   if (!other || other.loss - best.loss < 3) return { stop: 'Ambiguous match' };
   return best;
 }
@@ -82,7 +82,7 @@ export async function trackForward(region, shot, cuts, read) {
   const previous = region.keys?.length ? region.keys : [{ frame: shot.first, x, y, w, h }];
   const keys = [];
   let box = previous.at(-1);
-  const stopped = stop => ({ previous, keys, stop });
+  const stopped = (stop) => ({ previous, keys, stop });
   if (Math.min(box.w, box.h) < 8 || Math.max(box.w, box.h) > 512)
     return stopped('Select a detail between 8 and 512 pixels on each side.');
   let anchor, last;

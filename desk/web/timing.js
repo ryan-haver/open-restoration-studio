@@ -130,7 +130,12 @@ export function initTiming(handlers, forms, change) {
         'timePreview',
         num('First cue', 'first', 1, 1, total) +
           num('Last cue', 'last', total, 1, total) +
-          input('Cue list instead of range (optional)', 'list', '', 'maxlength="1000" placeholder="1, 3-5, 8"') +
+          input(
+            'Cue list instead of range (optional)',
+            'list',
+            '',
+            'maxlength="1000" placeholder="1, 3-5, 8"',
+          ) +
           '<small>Use commas for separate cues or ranges. Scaling starts at the earliest selected cue.</small>' +
           num('Shift in milliseconds', 'shift', 0, -86400000, 86400000) +
           num('Scale from first cue (%)', 'scale', 100, 10, 1000, 0.000001) +

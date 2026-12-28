@@ -1,4 +1,5 @@
 import './editing.mjs';
+import './parallel.mjs';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import path from 'node:path';

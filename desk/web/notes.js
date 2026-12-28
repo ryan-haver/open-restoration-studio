@@ -70,12 +70,17 @@ const note = (label) =>
   '<label>' + label + '<textarea required name="note" maxlength="600"></textarea></label>';
 const axes = ['x', 'y', 'w', 'h'];
 function markFields() {
-  return '<details id="markBox"><summary>Mark a detail on the reference</summary>' +
+  return (
+    '<details id="markBox"><summary>Mark a detail on the reference</summary>' +
     '<p>Load the selected frame. Drag a box or enter source pixels. Changing frames clears the box. Clear all four values to omit the mark.</p>' +
-    button('Load reference frame', 'markFrame') + '<div id="markPreview"></div>' +
-    '<div class="actions">' + ['Left', 'Top', 'Width', 'Height'].map((label,i) =>
-      input(label, 'mark'+axes[i], '', 'type="number" min="'+(i<2 ? 0 : 1)+'"')).join('') +
-    '</div></details>';
+    button('Load reference frame', 'markFrame') +
+    '<div id="markPreview"></div>' +
+    '<div class="actions">' +
+    ['Left', 'Top', 'Width', 'Height']
+      .map((label, i) => input(label, 'mark' + axes[i], '', 'type="number" min="' + (i < 2 ? 0 : 1) + '"'))
+      .join('') +
+    '</div></details>'
+  );
 }
 function markedImage(e, frame, area = {}) {
   const [w, height] = e.results.conform.localSize;
@@ -86,18 +91,18 @@ function markedImage(e, frame, area = {}) {
 function bindMark(e) {
   const f = $('[data-form=fileIssue]');
   const preview = $('#markPreview');
-  const [w,height] = e.results.conform.localSize;
-  const fields = axes.map(k => f.elements['mark'+k]);
+  const [w, height] = e.results.conform.localSize;
+  const fields = axes.map((k) => f.elements['mark' + k]);
   f.elements.frame.addEventListener('input', () => {
     preview.replaceChildren();
-    fields.forEach(field => field.value = '');
+    fields.forEach((field) => (field.value = ''));
   });
   function draw() {
     const rect = preview.querySelector('rect');
     if (!rect) return;
-    ['x','y','width','height'].forEach((key,i) => rect.setAttribute(key, fields[i].value || 0));
+    ['x', 'y', 'width', 'height'].forEach((key, i) => rect.setAttribute(key, fields[i].value || 0));
   }
-  fields.forEach(field => field.addEventListener('input', draw));
+  fields.forEach((field) => field.addEventListener('input', draw));
   f.loadMark = () => {
     if (!f.elements.frame.reportValidity()) return;
     preview.innerHTML = markedImage(e, Number(f.elements.frame.value));
@@ -105,21 +110,26 @@ function bindMark(e) {
     const svg = preview.querySelector('svg');
     function point(event) {
       const rect = svg.getBoundingClientRect();
-      const coord = (value, dim, scale) => Math.min(dim-1,Math.max(0,Math.floor(value * dim / scale)));
-      return [coord(event.clientX-rect.left,w,rect.width),coord(event.clientY-rect.top,height,rect.height)];
+      const coord = (value, dim, scale) => Math.min(dim - 1, Math.max(0, Math.floor((value * dim) / scale)));
+      return [
+        coord(event.clientX - rect.left, w, rect.width),
+        coord(event.clientY - rect.top, height, rect.height),
+      ];
     }
-    svg.onpointerdown = event => {
+    svg.onpointerdown = (event) => {
       if (!event.isPrimary || event.button || !preview.querySelector('img').naturalWidth) return;
-      const [x,y] = point(event);
+      const [x, y] = point(event);
       svg.setPointerCapture(event.pointerId);
-      svg.onpointermove = move => {
+      svg.onpointermove = (move) => {
         if (move.pointerId !== event.pointerId) return;
-        const [a,b] = point(move);
-        [Math.min(a,x),Math.min(b,y),Math.abs(a-x)+1,Math.abs(b-y)+1].forEach((v,i) => fields[i].value = v);
+        const [a, b] = point(move);
+        [Math.min(a, x), Math.min(b, y), Math.abs(a - x) + 1, Math.abs(b - y) + 1].forEach(
+          (v, i) => (fields[i].value = v),
+        );
         draw();
-        fields[0].dispatchEvent(new Event('input',{bubbles:true}));
+        fields[0].dispatchEvent(new Event('input', { bubbles: true }));
       };
-      svg.onlostpointercapture = () => svg.onpointermove = null;
+      svg.onlostpointercapture = () => (svg.onpointermove = null);
       svg.onpointermove(event);
     };
   };
@@ -142,7 +152,8 @@ function issues(e) {
             select('Track', 'track', tracks, 'picture') +
               select('Severity', 'severity', severity, 'review') +
               input('Reference frame', 'frame', f, `type="number" min="0" max="${c.frames - 1}" required`) +
-              markFields() + owner() +
+              markFields() +
+              owner() +
               note('Observation, comparison and proposed repair') +
               submit('File finding'),
           ) +
@@ -156,8 +167,14 @@ function issues(e) {
           x,
         ) => `<details class="finding"><summary>${h(tracks[x.track])} · frame ${x.frame} · ${h(severity[x.severity])} · ${h(x.state)} · ${h(x.owner || 'Unassigned')} ${h(x.due)}</summary>
       ${x.reference !== e.versions.conform ? '<p>Earlier cut. Confirm the frame on this reference.</p>' : ''}
-      ${x.area ? '<p>Source pixels · '+axes.map(k=>k+' '+x.area[k]).join(' · ')+'</p>' +
-          (x.reference === e.versions.conform ? button('Inspect mark','viewMark',x.id) : '') : ''}
+      ${
+        x.area
+          ? '<p>Source pixels · ' +
+            axes.map((k) => k + ' ' + x.area[k]).join(' · ') +
+            '</p>' +
+            (x.reference === e.versions.conform ? button('Inspect mark', 'viewMark', x.id) : '')
+          : ''
+      }
       ${x.thread.map((r) => `<article><small>${h(r.author)} · r${r.revision} · ${h(r.state)} · ${h(r.at)}</small><p>${h(r.note)}</p></article>`).join('')}
       ${form(
         'replyIssue',
@@ -211,7 +228,7 @@ export function initNotes({ handlers, forms, render }) {
     quality: () => issues(state.ep),
     markFrame: () => $('[data-form=fileIssue]').loadMark(),
     viewMark: (id, btn) => {
-      const x = state.ep.issues.entries.find(row => row.id === id);
+      const x = state.ep.issues.entries.find((row) => row.id === id);
       if (x?.area && x.reference === state.ep.versions.conform)
         btn.outerHTML = markedImage(state.ep, x.frame, x.area);
     },
@@ -254,17 +271,17 @@ export function initNotes({ handlers, forms, render }) {
         matches
           .map(
             (x) =>
-              `<article>${x.similarity ? '<strong>Similar source · '+x.similarity+'% overlap</strong><p>'+h(x.source)+'</p>' : '<strong>Exact source</strong>'}<small>${h(x.episode)} · r${x.revision} · ${x.start} ms · ${h(x.speaker)}</small><p>${h(x.english)}</p></article>`,
+              `<article>${x.similarity ? '<strong>Similar source · ' + x.similarity + '% overlap</strong><p>' + h(x.source) + '</p>' : '<strong>Exact source</strong>'}<small>${h(x.episode)} · r${x.revision} · ${x.start} ms · ${h(x.speaker)}</small><p>${h(x.english)}</p></article>`,
           )
           .join('') || 'No approved matching source lines in other episodes of this language.';
     },
   });
   forms.saveTerm = (p) => send('saveTerm', p, true);
   forms.fileIssue = (p) => {
-    const values = axes.map(k => p['mark'+k]);
+    const values = axes.map((k) => p['mark' + k]);
     if (values.some(Boolean)) {
       if (!values.every(Boolean)) throw Error('Enter all four mark coordinates or clear them.');
-      p.area = Object.fromEntries(axes.map((k,i) => [k,+values[i]]));
+      p.area = Object.fromEntries(axes.map((k, i) => [k, +values[i]]));
       p.reference = state.ep.versions.conform;
     }
     return send('fileIssue', { ...p, frame: +p.frame }, false);

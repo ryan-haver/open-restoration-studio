@@ -74,11 +74,16 @@ export function overview(e, v, seek) {
   const ctx = node.getContext('2d'),
     c = e.results.conform.clock,
     rows = e.draft.cues,
-    shots = (e.draft.ranges.length ? e.draft.ranges : [{first:0, end:c.frames}])
-      .map(r => [at(e,r.first), at(e,r.end)]),
+    shots = (e.draft.ranges.length ? e.draft.ranges : [{ first: 0, end: c.frames }]).map((r) => [
+      at(e, r.first),
+      at(e, r.end),
+    ]),
     choices = Object.values(e.draft.selected);
   const zoom = document.querySelector('[name=trackSpan]');
-  zoom.onchange = () => { span = Math.min(c.end, +zoom.value); repaint(); };
+  zoom.onchange = () => {
+    span = Math.min(c.end, +zoom.value);
+    repaint();
+  };
   let data,
     position = c.lead,
     start = 0,
@@ -99,17 +104,18 @@ export function overview(e, v, seek) {
     ctx.clearRect(0, 0, width, height);
     start = Math.max(0, Math.min(c.end - span, position - span / 2));
     const x = (t) => Math.round(((t - start) * width) / span);
-    const band = (a,b,y,color) => {
-      if (b <= start || a >= start+span) return;
+    const band = (a, b, y, color) => {
+      if (b <= start || a >= start + span) return;
       ctx.fillStyle = color;
-      ctx.fillRect(x(a),y,Math.max(1,x(b)-x(a)-1),12);
+      ctx.fillRect(x(a), y, Math.max(1, x(b) - x(a) - 1), 12);
     };
-    for (const [a,b] of shots) band(a,b,16,'#658bbe');
-    for (const take of choices) band(take.start/48,(take.start+take.samples)/48,height-14,'#ff9f83');
+    for (const [a, b] of shots) band(a, b, 16, '#658bbe');
+    for (const take of choices)
+      band(take.start / 48, (take.start + take.samples) / 48, height - 14, '#ff9f83');
     for (const row of rows) {
       if (row.out <= start) continue;
       if (row.in >= start + span) break;
-      band(row.in,row.out,height-30,position >= row.in && position < row.out ? '#fff0a3' : '#b4884f');
+      band(row.in, row.out, height - 30, position >= row.in && position < row.out ? '#fff0a3' : '#b4884f');
     }
     ctx.font = '10px system-ui';
     const step = width > 400 ? 2000 : 4000;

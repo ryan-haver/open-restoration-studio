@@ -161,6 +161,19 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
       [4400, 5800],
     ],
   );
+  await p.getByText('Pair subtitles or align speech').click();
+  await p.locator('[name=sidecar]').setInputFiles({
+    name:'source.vtt', mimeType:'text/vtt',
+    buffer: Buffer.from('WEBVTT\n\n00:00:00.400 --> 00:00:01.800\n甲\n\n00:00:02.400 --> 00:00:03.800\n乙\n\n00:00:04.400 --> 00:00:05.800\n丙'),
+  });
+  await click('Preview pairing');
+  await click('Apply to working draft');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.deepEqual((await episode()).draft.cues.map(c=>[c.source,c.uncertain]),[['甲',true],['乙',true],['丙',true]]);
+  await click('History');
+  await click('Undo');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.equal((await episode()).draft.cues[0].source,'');
   await p.getByText('Draft recovery',{exact:true}).click();
   await click('Keep on this device');
   await p.locator('button.cue').first().click();
