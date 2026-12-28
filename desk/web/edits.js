@@ -10,11 +10,13 @@ import {
   input,
   menu,
   openDialog,
+  select,
   running,
   state,
   submit,
   toast,
 } from './ui.js';
+import { changesSince } from './changes.js';
 import { capturing } from './capture.js';
 
 export function editTools(e) {
@@ -70,7 +72,6 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
   };
   forms.savePoint = (p) => apply('savePoint', p);
   let saved;
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const cueLabel = (x) =>
     x ? `${clock(x.in)} – ${clock(x.out)} · ${x.speaker} · ${x.en || x.source}` : 'Absent';
   const shotLabel = (x) => `${x.first} – ${x.end - 1} · ${x.use} · ${x.areas.length} regions`;
@@ -82,51 +83,56 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
     const result = await action('comparePoint', { seq });
     if (!menu().open || state.ep !== e) return;
     saved = { e, seq, result };
-    const cues = new Map(d.cues.map((x) => [x.id, x]));
-    const shots = new Map(d.ranges.map((x) => [x.first, x]));
-    const changes = [];
-    const diff = (kind, i, before, now, label) => {
-      const fields = Object.keys(before).filter((k) => !same(before[k], now?.[k]));
-      changes.push(`<article><strong>${kind} · ${h(fields.join(', '))}</strong>
-        <p>Saved · ${h(label(before))}</p><p>Current · ${h(label(now))}</p>
-        <details><summary>Full difference</summary><pre>${h(JSON.stringify({ saved: before, current: now }, null, 2))}</pre></details>
-        ${button('Restore ' + kind, 'restoreItem', kind + '-' + i, 'tight')}</article>`);
+    const changes = changesSince(result, d);
+    const cues = new Map([...result.cues, ...d.cues].map(x => [x.id,x]));
+    const item = ({kind,index,prior,now,fields,state:status,restore,id}) => {
+      const label = x => !x ? 'Absent' : kind === 'cue' ? cueLabel(x) : kind === 'shot' ?
+        shotLabel(x) : cueLabel(cues.get(id)) + ' · ' + x.performer + ' · ' + x.offset + ' ms · ' + x.gain + ' dB';
+      const listen = kind === 'take' && prior ?
+        `<audio controls preload="none" aria-label="Checkpoint take" src="/v1/files/${h(prior.job)}/${h(prior.file)}"></audio>` : '';
+      const control = restore ?
+        button(kind === 'take' ? 'Review performance' : 'Restore ' + kind, 'restoreItem', kind + '-' + index, 'tight') :
+        '<small>Comparison only. Restore the compatible version from History or edit the current cut.</small>';
+      return `<article><strong>${status} ${kind} · ${h(fields.join(', '))}</strong>
+        <p>Saved · ${h(label(prior))}</p><p>Current · ${h(label(now))}</p>
+        <details><summary>Full difference</summary><pre>${h(JSON.stringify({saved:prior ?? null,current:now ?? null},null,2))}</pre></details>
+        ${listen + control}</article>`;
     };
-    result.cues.forEach((x, i) => {
-      if (!same(x, cues.get(x.id))) diff('cue', i, x, cues.get(x.id), cueLabel);
-      const take = result.selected[x.id];
-      if (take && !same(take, d.selected[x.id]))
-        changes.push(`<article><strong>${h(cueLabel(x))}</strong>
-          <p>Saved take · ${h(take.performer)} · ${take.offset} ms · ${take.gain} dB</p>
-          <audio controls preload="none" aria-label="Checkpoint take" src="/v1/files/${h(take.job)}/${h(take.file)}"></audio>
-          ${button('Review performance', 'restoreItem', 'take-' + i, 'tight')}</article>`);
-    });
-    result.ranges.forEach((x, i) => {
-      const now = shots.get(x.first);
-      if (now?.end === x.end && !same(x, now)) diff('shot', i, x, now, shotLabel);
-    });
     openDialog(
       'Compare checkpoint',
       `<p>Changed settings · ${h(result.changed || 'None')}</p>` +
-        (result.same
-          ? '<small>Only saved items on this cut and shots with identical boundaries can be restored individually. New material stays in place.</small>' +
-            '<div id="differences" class="cues"></div>'
-          : '<p>Individual restoration needs the same prepared reference.</p>'),
+        (result.same ?
+          '<small>Individual restoration keeps new material. A changed shot boundary appears as a removal and an addition.</small>' +
+          '<div class="grid">' +
+          select('Track','compareTrack',{all:'All tracks',cue:'Subtitles',shot:'Picture',take:'Takes'},'all') +
+          select('Change','compareChange',{all:'All changes',Added:'Added',Removed:'Removed',Changed:'Changed'},'all') +
+          '</div><small role="status" id="changeCount"></small><div id="differences" class="cues"></div>' :
+          '<p>Individual restoration needs the same prepared reference.</p>'),
     );
     if (result.same) {
       const node = $('#differences');
-      let shown = 0;
+      const track = $('[name=compareTrack]'), status = $('[name=compareChange]');
+      let shown, visible;
       handlers.moreDiff = () => {
         node.querySelector('[data-act=moreDiff]')?.remove();
-        node.insertAdjacentHTML(
-          'beforeend',
-          changes.slice(shown, shown + 30).join('') || 'No eligible changes.',
-        );
+        node.insertAdjacentHTML('beforeend',visible.slice(shown,shown+30).map(item).join(''));
         shown += 30;
-        if (shown < changes.length)
+        if (shown < visible.length)
           node.insertAdjacentHTML('beforeend', button('Show more changes', 'moreDiff'));
       };
-      handlers.moreDiff();
+      const filter = () => {
+        shown = 0;
+        node.replaceChildren();
+        visible = changes.filter(x => (track.value === 'all' || track.value === x.kind) &&
+          (status.value === 'all' || status.value === x.state));
+        $('#changeCount').textContent = visible.length + ' of ' + changes.length + ' changes';
+        handlers.moreDiff();
+      };
+      for (const control of [track,status]) {
+        control.addEventListener('input',event=>event.stopPropagation());
+        control.addEventListener('change',filter);
+      }
+      filter();
     }
   };
   handlers.restoreItem = async (id) => {

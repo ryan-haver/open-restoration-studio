@@ -23,6 +23,7 @@ import {
   toast,
 } from './ui.js';
 
+import { compareDraft, resolveDraft } from './draft-compare.js';
 import { cueGuide, initContinuity } from './continuity.js';
 import { bindPreview } from './cue-preview.js';
 import { at, fc, containingFrame, adjacentBoundary, feedback, normalize, reviewIndex, scopes } from './cue-review.js';
@@ -389,7 +390,8 @@ function storeCue(force = false) {
   if (old && !force && (old.row.id !== row.id || old.job !== state.ep.versions.conform)) return false;
   try {
     const copy = persist() ? owned() : null;
-    const raw = JSON.stringify({row,copy,stamp:tabId+'-'+performance.now(),job:state.ep.versions.conform,rev:state.ep.rev});
+    const base = state.ep.draft.cues.find(cue => cue.id === row.id) || null;
+    const raw = JSON.stringify({row,base,copy,stamp:tabId+'-'+performance.now(),job:state.ep.versions.conform,rev:state.ep.rev});
     sessionStorage.setItem(keyFor(),raw);
     if (copy) localStorage.setItem(copy,raw);
     cueBanner();
@@ -684,6 +686,32 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     btn.textContent = keep ? 'Use tab only' : 'Keep on this device';
     cueBanner();
   };
+  let pendingComparison;
+  const showComparison = (saved, current) => {
+    const comparison = compareDraft(saved.base, current, saved.row);
+    pendingComparison = { comparison, saved, episode: state.ep };
+    const show = (x) => h(x === undefined || x === '' ? 'Empty' : String(x));
+    const rows = comparison.differences.map(({ key, label, prior, now, mine, choice }) =>
+      '<article class="stack"><strong>' + h(label) + '</strong>' +
+      (saved.base ? '<small>Original · ' + show(prior) + '</small>' : '') +
+      '<div>Episode · ' + show(now) + '</div><div>Draft · ' + show(mine) + '</div>' +
+      (choice ? '<small>Keep ' + (choice === 'draft' ? 'draft' : 'episode') + '</small>' :
+        '<fieldset><legend>Choose ' + h(label) + '</legend>' +
+        ['episode', 'draft'].map(side => '<label><input required type="radio" name="' +
+          key + '" value="' + side + '"> Use ' + side + '</label>').join('') + '</fieldset>') +
+      '</article>').join('');
+    openDialog('Compare subtitle edits', form('compareDraft',
+      '<p>The episode changed since this draft. Check the combined wording and times before saving. Both copies remain unchanged until you edit or save.</p>' +
+      (rows || '<p>The wording and times already match.</p>') + submit('Review combined subtitle')));
+  };
+  forms.compareDraft = (choices) => {
+    const { comparison, saved, episode } = pendingComparison;
+    if (state.ep !== episode || unfinished()?.stamp !== saved.stamp)
+      throw Error('The draft or episode changed. Reopen the comparison.');
+    const row = resolveDraft(comparison, choices);
+    editor(row.id, row, 'Combined draft. Check timing, speaker and wording before saving.');
+    menu().dataset.dirty = 'yes';
+  };
   const fromLine = () => readRow(Object.fromEntries(new FormData($('[data-form=line]'))));
   const source = () => state.ep.draft.cues;
   menu().addEventListener('discard', () => {
@@ -737,20 +765,16 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       if (!saved) return;
       const e = state.ep,
         same = saved.job === e.versions.conform;
-      const id = same && e.draft.cues.some((x) => x.id === saved.row.id) ? saved.row.id : '';
-      const message =
-        !same || saved.rev !== e.rev
-          ? 'This episode changed. Compare with the latest wording and timing before saving.'
-          : 'Recovered draft. Review before saving.';
-      editor(
-        id,
-        {
-          ...saved.row,
-          id,
-          uncertain: saved.row.uncertain || !same || saved.rev !== e.rev,
-        },
-        message,
-      );
+      const current = same && e.draft.cues.find(x => x.id === saved.row.id);
+      if (!same || (saved.row.id && !current)) {
+        openDialog('Draft from an earlier edit',
+          '<p>The cut changed or this subtitle was removed. Copy the text into a new subtitle after checking the picture. This draft remains available.</p>' +
+          '<pre>' + h(JSON.stringify(saved.row, null, 2)) + '</pre>');
+        return;
+      }
+      if (current && saved.rev !== e.rev) return showComparison(saved, current);
+      editor(current?.id || '', { ...saved.row, uncertain: saved.row.uncertain || saved.rev !== e.rev },
+        'Recovered draft. Review before saving.');
       menu().dataset.dirty = 'yes';
     },
     discardCue: () => {

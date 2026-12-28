@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import { at, fc } from '../desk/web/cue-review.js';
 import { bindTransport, overview } from '../desk/web/wave.js';
+import { compareDraft, resolveDraft } from '../desk/web/draft-compare.js';
+const baseline = { id: 'cue', in: 1, out: 201, en: 'Old', sdh: 'sound', speaker: 'Guest' };
+const other = { ...baseline, speaker: 'Announcer', en: 'Other' };
+const local = { ...baseline, in: 41, en: 'Proposed', sdh: undefined };
+const comparison = compareDraft(baseline, other, local);
+assert.deepEqual(comparison.differences.filter(x=>!x.choice).map(x=>x.key), ['en']);
+assert.throws(()=>resolveDraft(comparison, {}));
+assert.deepEqual(resolveDraft(comparison,{en:'draft'}), {...local, speaker:'Announcer', uncertain:true});
+assert.equal(resolveDraft(comparison,{en:'episode'}).en, 'Other');
+assert.throws(()=>compareDraft(baseline, {...other,id:'wrong'}, local));
+assert.throws(()=>resolveDraft(compareDraft(null, other, local), {en:'draft'}));
+assert.throws(()=>resolveDraft(compareDraft(baseline, {...baseline,out:30}, {...baseline,in:41}), {}));
+assert.equal(other.en, 'Other');
+import { changesSince } from '../desk/web/changes.js';
+const priorCut = { cues:[{id:'a',en:'old'}, {id:'b'}], ranges:[{first:0,end:10}], selected:{a:{job:'1'}} };
+const revised = { cues:[{en:'old',id:'a'}, {id:'c'}], ranges:[{first:0,end:5},{first:5,end:10}], selected:{c:{job:'2'}} };
+assert.deepEqual(changesSince(priorCut,revised).map(x=>[x.kind,x.state,x.restore]), [
+  ['cue','Removed',true],['cue','Added',false],['shot','Removed',false],
+  ['shot','Added',false],['shot','Added',false],['take','Removed',true],['take','Added',false],
+]);
+assert.deepEqual(changesSince(priorCut,structuredClone(priorCut)),[]);
 import { retime } from '../desk/web/timing.js';
 
 function fixture(fps = [25, 1]) {
