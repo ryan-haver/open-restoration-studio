@@ -1,5 +1,7 @@
 # Qualifying a Studio build
 
+[Planned professional workflows and two-view validation](suite-acceptance.md)
+
 ## Decision
 
 Treat each commit as a separate candidate. The automated checks qualify one worker per workspace for a supervised trial. Production also requires an installation rehearsal and editorial acceptance. A real episode, private config, credentials and personal performance samples must remain outside both the repository and hosted CI.

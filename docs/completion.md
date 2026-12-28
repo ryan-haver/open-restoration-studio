@@ -1,5 +1,7 @@
 # Completion and release checks
 
+[Next milestones by feature and view](professional-suite.md) · [Release trials](suite-acceptance.md)
+
 Starting point a435cd939b89 on the enterprise readiness branch. Use the [product plan](product-plan.md) as the acceptance contract. Close individual checks on evidence. An implemented control, a passing synthetic test and a signed production acceptance are separate results.
 
 ## Execution order

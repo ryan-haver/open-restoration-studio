@@ -2,6 +2,8 @@
 
 [Completion sequence and release checks](completion.md)
 
+[Professional suite delivery plan](professional-suite.md) · [Easy and Advanced acceptance tests](suite-acceptance.md)
+
 [Installed tools, usage and remaining qualification](professional-tools.md)
 
 Baseline aebcbc2074bf · December 2026 · [Current qualification](qualification.md)
