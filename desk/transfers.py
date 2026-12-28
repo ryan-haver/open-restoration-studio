@@ -43,6 +43,43 @@ def append(path, offset, data, total):
         return stream.tell()
 
 
+async def serialized_io(operation, *args):
+    """Keep the caller's upload lock until the file handle closes, even on disconnect."""
+    task = asyncio.create_task(asyncio.to_thread(operation, *args))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # Cancelling to_thread leaves a running worker. A second cancellation
+        # must not release the upload lock to a competing discard or finish.
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled():
+            task.exception()
+        raise
+
+
+def identity_for(actor, episode, rev, name, total, manifest):
+    return fingerprint(["source-blocks-v1", actor, episode, rev, name, total, manifest])
+
+
+def stale_copy(root, actor, episode, rev, name, total, manifest):
+    """Find a previous revision of this exact upload, including pre-upgrade partials."""
+    with os.scandir(safe(root, "receiving")) as entries:
+        files = {item.name for item in entries if item.name.endswith(".upload")}
+    if files:
+        for previous in range(rev - 1, 0, -1):
+            filename = identity_for(actor, episode, previous, name, total, manifest) + ".upload"
+            if filename in files:
+                path = safe(root, "receiving", filename, file=True)
+                return dict(revision=previous, bytes=path.stat().st_size)
+    return None
+
+
 async def transfer(request, store, episode, rev):
     query = request.query
     name = query["name"]
@@ -55,9 +92,8 @@ async def transfer(request, store, episode, rev):
         and not request.headers.get("Content-Encoding"),
         "Check the source size and block manifest.",
     )
-    identity = fingerprint([
-        "source-blocks-v1", CURRENT.get(), episode, rev, name, total, manifest
-    ])
+    actor = CURRENT.get()
+    identity = identity_for(actor, episode, rev, name, total, manifest)
     key = identity[:32]
     current = store.get(episode)
     if store.sql("SELECT 1 FROM assets WHERE id=? AND episode=?", key, episode).fetchone():
@@ -67,21 +103,45 @@ async def transfer(request, store, episode, rev):
         )
         return dict(complete=True, offset=total, rev=current["rev"])
 
-    store.get(episode, rev)
     partial = safe(store.root, "receiving", identity + ".upload")
     dest = safe(store.root, "assets", key + ext)
-    # A crash between rename and commit leaves an unregistered candidate.
-    path = dest if dest.exists() else partial
-    length = path.stat().st_size if path.exists() else 0
-    offset = length if length == total else (length // BLOCK) * BLOCK
+    candidate = dest.exists()
+    exists = partial.exists()
+    if exists:
+        safe(store.root, "receiving", partial.name, file=True)
     if operation == "discard":
-        require(path == partial, "Finish verification of the existing copy.")
+        # Only the exact actor/file/revision-bound partial can be removed.
+        # A verified asset between rename and commit is never disposable here.
+        require(not candidate, "Finish verification of the existing copy.")
+        require(rev <= current["rev"], "Reload the episode before discarding a copy.")
         partial.unlink(missing_ok=True)
         return dict(offset=0)
-    require(length <= total, "Restart this transfer.")
+
+    store.get(episode, rev)
+    if candidate:
+        safe(store.root, "assets", dest.name, file=True)
+    path = dest if candidate else partial
+    length = path.stat().st_size if candidate or exists else 0
+    offset = length if length == total else (length // BLOCK) * BLOCK
     if operation == "status":
-        space(store.root, total - offset)
-        return dict(offset=offset)
+        result = dict(offset=min(offset, total))
+        if candidate:
+            require(length == total, "The placed source has changed. Ask the operator to inspect it.")
+            result["verifyOnly"] = True
+        elif exists and not offset:
+            result["partial"] = True
+        if rev > 1 and not candidate:
+            stale = await serialized_io(stale_copy, store.root, actor, episode, rev, name, total, manifest)
+            if stale:
+                result["stale"] = stale
+        try:
+            space(store.root, max(0, total - offset))
+        except Problem as exc:
+            result["blocked"] = str(exc)
+        if length > total:
+            result["blocked"] = "The partial copy exceeds the source size. Discard it to restart."
+        return result
+    require(length <= total, "Restart this transfer.")
     if operation == "block":
         start = int(query["offset"])
         count = min(BLOCK, total - start)
@@ -96,11 +156,13 @@ async def transfer(request, store, episode, rev):
         except asyncio.IncompleteReadError as exc:
             raise Problem("Choose the same file to resume the copy.") from exc
         require(hashlib.sha256(data).hexdigest() == query["sha"], "Block failed verification.")
-        written = append(partial, start, data, total)
+        store.get(episode, rev)
+        written = await serialized_io(append, partial, start, data, total)
         return dict(offset=written if written == total else (written // BLOCK) * BLOCK)
 
     require(operation == "finish" and length == total, "Resume the incomplete transfer.")
-    digest = await asyncio.to_thread(verify, path, ext, total, manifest)
+    space(store.root)
+    digest = await serialized_io(verify, path, ext, total, manifest)
     store.get(episode, rev)
     if path == partial:
         partial.rename(dest)
