@@ -532,7 +532,15 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
       if (pos <= s.first) throw Error('Choose a frame inside this shot.');
       if (['lab', 'artist'].includes(s.use)) throw Error('Remove the correction before splitting its range.');
       if (draft.length >= 2000) throw Error('A cut list can hold at most 2,000 shots.');
-      for (const region of s.areas) delete region.keys;
+      for (const region of s.areas) {
+        const only = region.keys?.[0];
+        if (only) {
+          const {x,y,w,h} = only;
+          Object.assign(region,{x,y,w,h});
+          if (only.polygon) region.polygon = only.polygon;
+        }
+        delete region.keys;
+      }
       draft.splice(idx + 1, 0, { ...structuredClone(s), first: pos });
       s.end = pos;
       editor(pos);

@@ -2,7 +2,7 @@
 
 from itertools import pairwise
 
-from .core import number, require, text
+from .core import Problem, number, require, text
 
 
 def box(r, w, h):
@@ -136,6 +136,9 @@ def track(raw, w, h, a, b):
             all(min(k["w"], k["h"]) >= 2 for k in [result, *keys]),
             "A polygon needs at least two pixels on both axes.",
         )
+        for left, right in pairwise(result.get("keys", [])):
+            if "polygon" in left or "polygon" in right:
+                validate_motion(result, left, right)
     if "feather" in raw:
         result["feather"] = number(raw["feather"], 0, 24)
     return result
@@ -151,6 +154,30 @@ def vertices(region, key):
     ymax = max(y for _, y in points)
     return [(key["x"] + (2*x*(key["w"]-1)+xmax)//(2*xmax),
              key["y"] + (2*y*(key["h"]-1)+ymax)//(2*ymax)) for x,y in points]
+
+
+def validate_motion(region, left, right):
+    # Coordinates round to source pixels. Check each change, even across very
+    # long holds, without scanning identical frames repeatedly.
+    span = right["frame"] - left["frame"]
+    start, stop = vertices(region, left), vertices(region, right)
+    deltas = {(u-x, v-y) for (x,y), (u,v) in zip(start, stop, strict=True)}
+    steps = {0, span}
+    if len(deltas) > 1:
+        for delta in {v for pair in deltas for v in pair if v}:
+            n = abs(delta)
+            if n >= span:
+                steps = range(span + 1)
+                break
+            # Exactly half a pixel rounds toward positive infinity.
+            shift = 2*n - (1 if delta > 0 else 0)
+            steps.update(((2*j+1)*span+shift)//(2*n) for j in range(n))
+    for step in sorted(steps) if isinstance(steps, set) else steps:
+        frame = left["frame"] + step
+        try:
+            deform(region, left, right, frame)
+        except Problem as exc:
+            raise Problem(f"Check the outline at frame {frame}. {exc}") from exc
 
 
 def deform(region, left, right, frame):

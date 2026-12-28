@@ -39,8 +39,11 @@ class Shapes(unittest.TestCase):
         with self.assertRaises(Problem):
             regions.track(self.region,96,64,0,5)
         end["polygon"] = [[0,0],[0,31],[31,0]]
-        with self.assertRaises(Problem):
-            regions.at(regions.track(self.region,96,64,0,5),2)
+        with self.assertRaisesRegex(Problem,"frame 2"):
+            regions.track(self.region,96,64,0,5)
+        end["frame"] = 40000
+        with self.assertRaisesRegex(Problem,"frame 20000"):
+            regions.track(self.region,96,64,0,40001)
 
     def test_shot_settings(self):
         from types import SimpleNamespace
