@@ -25,7 +25,13 @@ export function parseSidecar(raw, c) {
       return ((+match[1] * 60 + +match[2]) * 60 + +match[3]) * 1000 + +match[5];
     });
     const wording = lines.join('\n').trim();
-    if (!wording || a < previous || a >= b || b > c.end || /[\x00-\x09\x0b-\x1f<>\u2028\u2029]|-->|\{\\|\\[Nnh]/.test(wording))
+    if (
+      !wording ||
+      a < previous ||
+      a >= b ||
+      b > c.end ||
+      /[\x00-\x09\x0b-\x1f<>\u2028\u2029]|-->|\{\\|\\[Nnh]/.test(wording)
+    )
       throw bad();
     if (vtt && /&(?!(?:lt|gt|amp);)/.test(wording)) throw bad();
     previous = b;
@@ -145,14 +151,18 @@ export function initTracks(handlers, forms, change) {
       '<p>' +
         rows.length +
         ' changes. ' +
-        (speech ? result.skipped + ' skipped. Only unique verbatim dialogue or narration is matched. ' +
-          (e.results.transcript.review || []).length + ' flagged speech ranges. Check these in Local drafts. ' : '') +
+        (speech
+          ? result.skipped +
+            ' skipped. Only unique verbatim dialogue or narration is matched. ' +
+            (e.results.transcript.review || []).length +
+            ' flagged speech ranges. Check these in Local drafts. '
+          : '') +
         'Changed cues require review. Recheck dependent takes, mix and delivery.</p><div class="cues">' +
         rows.join('') +
         '</div>' +
         (rows.length ? button('Apply to working draft', 'acceptTrack') : ''),
     );
-    preview = { e, rev:e.rev, cues: result.cues, transcript:speech ? e.versions.transcript : undefined };
+    preview = { e, rev: e.rev, cues: result.cues, transcript: speech ? e.versions.transcript : undefined };
   }
   forms.pairTrack = async ({ sidecar, column }) => {
     const e = state.ep;
@@ -169,7 +179,8 @@ export function initTracks(handlers, forms, change) {
     );
   };
   handlers.acceptTrack = () => {
-    if (!preview || preview.e !== state.ep || preview.rev !== state.ep.rev) throw Error('Preview this revision again.');
+    if (!preview || preview.e !== state.ep || preview.rev !== state.ep.rev)
+      throw Error('Preview this revision again.');
     return change(preview.cues, preview.transcript);
   };
 }
