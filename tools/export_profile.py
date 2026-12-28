@@ -86,6 +86,16 @@ def export(folder, expected, dest, profile):
         folder / "master.mkv",
     ]
     meta = info(args)
+    # The DNxHR encoder loses non-square sample geometry in PAL MXF.
+    # Intra MPEG-2 retains the native SD raster and a display aspect flag.
+    if (
+        profile == "mxf"
+        and meta["size"] == [720, 576]
+        and meta["fps"] == [25, 1]
+        and meta["sar"] != [1, 1]
+    ):
+        encoder = "mpeg2video"
+        options = ["-b:v", "50M", "-g", "1", "-pix_fmt", "yuv422p"]
     streams = probe(args, "-show_streams")["streams"]
     pictures = [s for s in streams if s["codec_type"] == "video"]
     subs = [s for s in streams if s["codec_type"] == "subtitle"]
@@ -229,6 +239,9 @@ def export(folder, expected, dest, profile):
             inputManifest=expected,
             video=name,
             encoder=encoder,
+            encoderOptions=options,
+            raster=meta["size"],
+            displayAspect=meta["aspect"],
             clock=source,
             audio=audio,
             captions="separate sidecars",

@@ -47,8 +47,10 @@ Keep the detached manifest SHA-256 shown in Delivery. Verify the downloaded ZIP 
 | screening | H.264 MP4 | ALAC, check player support |
 | editing | ProRes 422 HQ MOV | 24-bit PCM |
 | dnxhr | DNxHR HQ MOV | 24-bit PCM |
-| mxf | DNxHR HQ MXF | 48 kHz mono or stereo PCM |
+| mxf | DNxHR HQ or intra MPEG-2 4:2:2 for anamorphic 720 × 576 at 25 fps | 48 kHz mono or stereo PCM |
 | frames | Zero-based RGB PNG files | Separate BWF tracks |
+
+For non-square PAL pixels the MXF preset selects intra MPEG-2 with a 50 Mbps target. This preserves the native raster and display aspect on tested 4:3 material. The tested DNxHR MXF path lost the pixel aspect flag. Check the encoder options and display aspect recorded in conversion.json before accepting a derivative.
 
 Every profile includes 24-bit broadcast WAV files, any verified SRT and ASS sidecars and a conversion receipt. Keep them together. PNG sequence timing and aspect come from the receipt. Unsupported codecs, geometry, missing tracks and timing or hash mismatches stop publication. Disk admission uses a conservative uncompressed estimate. A conversion is a new derivative. Confirm the source approval is still current and review in an independent target application before using or releasing it. No delivery service is contacted.
 

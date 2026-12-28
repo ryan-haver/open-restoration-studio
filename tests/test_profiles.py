@@ -51,6 +51,72 @@ class Derivatives(unittest.TestCase):
         )
         self.sha = digest(doc)
 
+    def test_anamorphic_pal_delivery(self):
+        from desk.media import info
+
+        sub = self.d / "english.srt"
+        sub.write_text("1\n00:00:00,040 --> 00:00:00,320\nCheck\n", encoding="utf8")
+        folder = self.d / "pal"
+        folder.mkdir()
+        src = folder / "master.mkv"
+        sidecar = folder / sub.name
+        shutil.copyfile(sub, sidecar)
+        ff(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=720x576:rate=25:duration=0.4,setsar=16/15",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=sample_rate=48000:channel_layout=stereo:d=0.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=421:sample_rate=48000:duration=0.4",
+            "-i",
+            sidecar,
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-map",
+            "2",
+            "-map",
+            "3",
+            "-c:s",
+            "srt",
+            "-c:v",
+            "ffv1",
+            "-c:a",
+            "pcm_s24le",
+            src,
+        )
+        doc = folder / "manifest.json"
+        record(
+            doc,
+            dict(
+                format="restoration-studio-delivery-v1",
+                frames=10,
+                fps=[25, 1],
+                sampleRate=48000,
+                originalSamples=19200,
+                files={
+                    p.name: dict(bytes=p.stat().st_size, sha256=digest(p))
+                    for p in (src, sidecar)
+                },
+            ),
+        )
+        result = export(folder, digest(doc), self.d / "converted", "mxf")
+        self.assertEqual(result["encoder"], "mpeg2video")
+        saved = info(["-i", self.d / "converted" / result["video"]])
+        self.assertEqual(saved["aspect"], [4, 3])
+        self.assertEqual(saved["size"], [720, 576])
+        self.assertEqual(saved["sar"], [16, 15])
+        self.assertEqual(len(result["audio"]), 2)
+        self.assertNotEqual(result["audio"][0]["pcm24"], result["audio"][1]["pcm24"])
+        self.assertEqual(result["files"]["english.srt"], digest(sub))
+
     def test_embedded_forced_text(self):
         from desk.media import embedded, info
         from desk.srt import entries
