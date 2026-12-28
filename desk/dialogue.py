@@ -6,6 +6,7 @@ from .core import fingerprint, number, require, require_file, safe, text
 
 ACTIONS = (
     "openSrt",
+    "embeddedText",
     "reviewNotes",
     "terms",
     "draft",
@@ -28,7 +29,22 @@ def actions(st, ep, results, p, action):
     if action == "reviewNotes":
         continuity.apply(st, ep, results, p)
         return
-    if action == "openSrt":
+    if action == "embeddedText":
+        from .srt import entries
+        from .store import validate_cues
+
+        ref = results["conform"]
+        column = p.get("column")
+        require(ref.get("embedded") and column in ("source","en") and p.get("replace") is True,
+                "Confirm the embedded draft and wording.")
+        job = ep["versions"]["conform"]
+        path = safe(st.root, "editions", job, "embedded.srt", file=True)
+        require_file(path, ref["files"]["embedded.srt"]["sha"])
+        rows = [{"in":a,"out":b,column:line,"uncertain":True} for a,b,line in entries(path)]
+        d.update(cues=validate_cues(rows,ref["clock"]["end"],ref["clock"]["lead"]),
+                 imported=None, originDraft="embedded-"+job, transcriptUsed=None)
+        st.invalidate(ep, "translation")
+    elif action == "openSrt":
         a = st.data("assets", p.get("asset"))
         require(
             a["role"] == "english"
@@ -74,6 +90,12 @@ def actions(st, ep, results, p, action):
     elif action == "levels":
         d["dialogueGain"] = number(p.get("dialogueGain", 0), -48, 12)
         d["bedGain"] = number(p.get("bedGain", -3), -48, 12)
+        settings = p.get("bus", {})
+        require(type(settings) is dict, "Check the bus settings.")
+        target = settings.get("lufs", 0)
+        require(type(target) is int and target in (0,-16,-23,-24), "Choose a loudness target.")
+        d["bus"] = dict(duck=number(settings.get("duck",0),0,18),
+                        stems=settings.get("stems") is True, lufs=target)
         st.invalidate(ep, "mix")
     elif action == "signMix":
         sig = cast.sign(ep, results.get("mix"), p)

@@ -115,6 +115,14 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await p.locator('[name=marker]').fill('motion');
   await click('Add marker');
   await click('Remove motion');
+  await p.locator('[name=marker]').fill('Key range');
+  await click('Save range');
+  await click('Remove Key range');
+  await p.locator('[name=transport]').fill('asd');
+  await p.locator('[name=transport]').blur();
+  await p.locator('[name=layout]').selectOption('stack');
+  assert.equal(await p.locator('#waveform').getAttribute('data-keys'),'asd');
+  await p.locator('[name=layout]').selectOption('auto');
   await sizes('comparison');
   await p.locator('#monitor summary').click();
   await click('Mark out');
@@ -156,6 +164,15 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal((await episode()).draft.cues[0].in, 440);
   await click('History');
   await p.getByText('Before timing', {exact:true}).waitFor();
+  await click('Compare');
+  await p.locator('[data-act=restoreItem]').first().click();
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.deepEqual((await episode()).draft.cues.map(x=>x.in),[400,2440,4440]);
+  await click('History');
+  await click('Undo');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.equal((await episode()).draft.cues[0].in,440);
+  await click('History');
   await click('Undo');
   await p.locator('dialog').waitFor({state:'hidden'});
   assert.equal((await episode()).draft.cues[0].in, 400);
@@ -263,6 +280,21 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal(last.episodes.length, 1);
   assert.equal(last.episodes[0].id, id);
   assert.equal((await episode()).versions.master, final.versions.master);
+  await p.locator('a[href="#project/'+first.projects[0].id+'"]').first().click();
+  await click('Production report');
+  await p.locator('#assignments article').first().waitFor();
+  await click('Close');
+  await click('Use as template');
+  await p.locator('[data-form=template] [name=name]').fill('Independent template');
+  await p.locator('[data-form=template] [name=titles]').check();
+  await p.locator('[data-form=template] [name=bible]').check();
+  await click('Create from template');
+  await p.getByRole('heading',{name:'Independent template'}).waitFor();
+  const clone = (await read('desk')).episodes.find(x => x.id !== id);
+  const copy = await read('episodes/'+clone.id);
+  assert.equal(copy.bible.entries.length,1);
+  assert.equal(copy.issues.entries.length + copy.assets.length + copy.jobs.length,0);
+  events.push('read project report and copy defaults with no media, issues or jobs');
   events.push(
     'manual chart with 3 shots, exact cues and 150-frame master',
     'no model jobs, duplicate or auto-release on resume',

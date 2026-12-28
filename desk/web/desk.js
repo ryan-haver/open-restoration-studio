@@ -21,6 +21,7 @@ import {
   closeDialog,
   modeOptions,
   bytes,
+  check as choice,
   active,
   jobBox,
   stages,
@@ -34,6 +35,7 @@ import { initDelivery } from './delivery.js';
 import { initFlow, lead } from './flow.js';
 import { guide } from './guide.js';
 import { libraryChanged, refreshSeries, initSeries } from './series.js';
+import { download } from './timing.js';
 import { initNotes } from './notes.js';
 import { editTools, initEdits } from './edits.js';
 import { capturing } from './capture.js';
@@ -389,6 +391,29 @@ const handlers = {
       btn.disabled = false;
     }
   },
+  workload: async id => {
+    const data = await api('projects/'+id+'/workload');
+    const rows = data.episodes.flatMap(e => e.assignments.map(a =>
+      '<article><strong>'+ h(e.name) + ' · '+h(a.track)+' · frame '+a.frame+'</strong><p>'+
+      h([a.severity,a.owner || 'Unassigned',a.due || 'No deadline',a.state].join(' · '))+'</p>'+
+      link('Open episode',next({id:e.episode},''),'tight')+'</article>'));
+    openDialog('Production report',
+      '<p>'+data.episodes.length+' episodes · '+data.total.cues+' cues · '+data.total.selected+
+      ' selected performances · '+data.total.holds+' holds</p><small>Logical asset references · '+bytes(data.assetBytes)+
+      '. Repeated sources count separately.</small><p>'+h(Object.entries(data.jobs).map(([k,n])=>k+' '+n).join(' · '))+'</p>'+
+      button('Save report','downloadWorkload')+input('Filter assignments','assignments','','type="search"')+
+      '<div id="assignments" class="cues">'+(rows.join('')||'No open findings.')+'</div>');
+    handlers.downloadWorkload = () => download('workload-'+id+'.json',JSON.stringify(data,null,2));
+    $('[name=assignments]').oninput = ev => {
+      ev.stopPropagation();
+      for (const row of el('#assignments article')) row.hidden = !row.textContent.toLowerCase().includes(ev.target.value.toLowerCase());
+    };
+    for (const a of el('#assignments a')) a.onclick = () => closeDialog(true);
+  },
+  template: id => openDialog('Use as template', form('template',
+    '<p>Copy project defaults into an independent project. Media, performers, approvals and jobs stay behind.</p>'+
+    '<input type="hidden" name="template" value="'+h(id)+'">'+input('Project name','name','','required maxlength="80"')+
+    choice('Copy series bible','bible')+choice('Create empty episodes with the same names','titles')+submit('Create from template'))),
   new: () => openDialog('New project', projectForm()),
   episode: (id) =>
     openDialog(
@@ -459,6 +484,12 @@ for (const command of ['cancel', 'retry', 'pause', 'resume'])
     await render();
   };
 const forms = {
+  template: async (p, form) => {
+    form.dataset.requestId ||= crypto.randomUUID().replaceAll('-','');
+    const project = await api('projects', {...p, titles:!!p.titles,bible:!!p.bible,requestId:form.dataset.requestId});
+    closeDialog(true);
+    await go('#project/'+project.id);
+  },
   new: async (p, form) => {
     for (const key of ['name', 'language', ...(p.fromInbox ? [] : ['episode'])]) {
       p[key] = p[key].trim();
@@ -503,6 +534,7 @@ const forms = {
         order: p.order,
         phase: p.phase !== '' ? Number(p.phase) : null,
         confirmed: !!p.confirmed,
+        subtitleTrack: p.subtitleTrack?.startsWith('s') && p.subtitleTrack !== 'skip' ? Number(p.subtitleTrack.slice(1)) : null,
         tail: !!p.tail,
       }),
     ),

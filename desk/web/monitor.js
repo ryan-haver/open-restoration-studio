@@ -7,6 +7,8 @@ const range = (label, name, value, min, max) =>
 export const monitor = () => `<details id="monitor" class="stack">
  <summary>Compare frames &amp; loop ranges</summary>
  <div class="stack screen">
+ <div class="grid">${select('Workspace layout', 'layout', { auto: 'Balanced', picture: 'Larger picture', text: 'Larger script', stack: 'Stacked' }, 'auto')}
+ ${input('Jog, pause and play keys', 'transport', 'jkl', 'minlength="3" maxlength="3" pattern="[A-Za-z]{3}"')}</div>
  <canvas id="comparison" aria-label="Linked source and treatment detail"></canvas>
  <div class="grid">
  ${select('Compare', 'comparison', { wipe: 'Wipe', mix: 'Opacity', delta: 'Difference ×4', source: 'Source', treatment: 'Treatment' }, 'wipe')}
@@ -22,38 +24,50 @@ export const monitor = () => `<details id="monitor" class="stack">
  <div class="actions">${button('Full screen', 'largePreview') + button('Detach video', 'detachVideo')}</div>
  <div class="actions">${button('Set range start', 'loopStart') + button('Set range end', 'loopEnd') + button('Play loop', 'playLoop') + button('Stop loop', 'stopLoop')}</div>
  <output id="bounds"></output>
- <div class="actions">${input('Marker label', 'marker', '', 'maxlength="60"') + button('Add marker', 'addMarker')}</div>
+ <div class="actions">${input('Marker label', 'marker', '', 'maxlength="60"') + button('Add marker', 'addMarker') + button('Save range', 'rangeMarker')}</div>
  <div id="markers" class="actions"></div>
- <small>Markers stay in this tab for this picture revision. Focus the tracks to use J to jog back, K to pause and L to play.</small>
+ <small>Markers stay in this tab for this picture revision. Focus the tracks to jog back, pause or play. Choose three distinct letters above.</small>
  </div></details>`;
 
 export function tile(control, width, height, zoom, x, y) {
-  const w = width / 2, h = height / (control ? 2 : 1);
-  const a = w / zoom, b = h / zoom;
-  const left = (w - a) * x / 100, top = (h - b) * y / 100;
-  return { w, h, source: [left, top, a, b], treatment: [left + (control ? 0 : w), top + (control ? h : 0), a, b] };
+  const w = width / 2,
+    h = height / (control ? 2 : 1);
+  const a = w / zoom,
+    b = h / zoom;
+  const left = ((w - a) * x) / 100,
+    top = ((h - b) * y) / 100;
+  return {
+    w,
+    h,
+    source: [left, top, a, b],
+    treatment: [left + (control ? 0 : w), top + (control ? h : 0), a, b],
+  };
 }
 
 export function analyze(data, width, mode) {
   const bins = new Uint32Array(512 * 180);
-  let low = 255, high = 0, peak = 1;
+  let low = 255,
+    high = 0,
+    peak = 1;
   const dot = (x, y) => {
-    const i = (179 - Math.round(179 * y / 255)) * 512 + Math.min(511, Math.max(0, Math.floor(x)));
+    const i = (179 - Math.round((179 * y) / 255)) * 512 + Math.min(511, Math.max(0, Math.floor(x)));
     peak = Math.max(peak, ++bins[i]);
   };
   for (let j = 0; j < data.length; j += 4) {
-    const r = data[j], g = data[j+1], b = data[j+2];
-    const x = (j / 4 % width) / width;
-    const l = 0.2126*r + 0.7152*g + 0.0722*b;
+    const r = data[j],
+      g = data[j + 1],
+      b = data[j + 2];
+    const x = ((j / 4) % width) / width;
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     low = Math.min(low, l);
     high = Math.max(high, l);
-    if (mode === 'histogram') dot(Math.round(l)*2, 255);
+    if (mode === 'histogram') dot(Math.round(l) * 2, 255);
     if (mode === 'luma') dot(x * 512, l);
-    if (mode === 'vector') dot(256 + (b-l)/1.8556 * 2, 127.5 + (r-l)/1.5748);
+    if (mode === 'vector') dot(256 + ((b - l) / 1.8556) * 2, 127.5 + (r - l) / 1.5748);
     if (mode === 'parade') {
-      dot(x*170, r);
-      dot(171 + x*170, g);
-      dot(342 + x*170, b);
+      dot(x * 170, r);
+      dot(171 + x * 170, g);
+      dot(342 + x * 170, b);
     }
   }
   return { bins, peak, low: Math.round(low), high: Math.round(high) };
@@ -61,24 +75,27 @@ export function analyze(data, width, mode) {
 
 function scope(ctx, plot, levels, mode) {
   plot.hidden = mode === 'off';
-  if (plot.hidden) { levels.textContent = ''; return; }
+  if (plot.hidden) {
+    levels.textContent = '';
+    return;
+  }
   const { width, height } = ctx.canvas;
-  const { bins, peak, low, high } = analyze(ctx.getImageData(0,0,width,height).data, width, mode);
+  const { bins, peak, low, high } = analyze(ctx.getImageData(0, 0, width, height).data, width, mode);
   levels.textContent = 'Visible luma range ' + low + ' – ' + high + ' / 255';
   const pen = plot.getContext('2d');
   pen.fillStyle = '#101620';
-  pen.fillRect(0,0,512,180);
+  pen.fillRect(0, 0, 512, 180);
   pen.fillStyle = '#304151';
-  for (let y = 0; y <= 4; ++y) pen.fillRect(0, Math.round(y*179/4), 512, 1);
+  for (let y = 0; y <= 4; ++y) pen.fillRect(0, Math.round((y * 179) / 4), 512, 1);
   pen.fillStyle = '#9aefd5';
   bins.forEach((v, i) => {
     if (!v) return;
-    const x = i%512;
-    if (mode === 'histogram') pen.fillRect(x,180,2,-Math.ceil(v*180/peak));
+    const x = i % 512;
+    if (mode === 'histogram') pen.fillRect(x, 180, 2, -Math.ceil((v * 180) / peak));
     else {
-      if (mode === 'parade') pen.fillStyle = ['#ff8980','#8af1a8','#8dbfff'][Math.floor(x/171)];
-      pen.globalAlpha = Math.max(0.28, Math.log1p(v)/Math.log1p(peak));
-      pen.fillRect(x,Math.floor(i/512),1,1);
+      if (mode === 'parade') pen.fillStyle = ['#ff8980', '#8af1a8', '#8dbfff'][Math.floor(x / 171)];
+      pen.globalAlpha = Math.max(0.28, Math.log1p(v) / Math.log1p(peak));
+      pen.fillRect(x, Math.floor(i / 512), 1, 1);
     }
   });
   pen.globalAlpha = 1;
@@ -86,31 +103,97 @@ function scope(ctx, plot, levels, mode) {
 
 export function mount(e, video, seekFrame, key) {
   const box = document.querySelector('#monitor');
-  const get = s => box.querySelector(s);
-  const value = n => get('[name=' + n + ']').value;
-  const c = e.results.conform.clock, canvas = get('#comparison');
+  const get = (s) => box.querySelector(s);
+  const value = (n) => get('[name=' + n + ']').value;
+  const c = e.results.conform.clock,
+    canvas = get('#comparison');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  let first = 0, end = c.frames, loop = false, previous = -1, marks = [];
+  let first = 0,
+    end = c.frames,
+    loop = false,
+    previous = -1,
+    marks = [];
+  const workspace = key.split('.marks.')[0] + '.layout';
+  const layout = get('[name=layout]'),
+    transport = get('[name=transport]');
+  const tracks = document.querySelector('#waveform');
+  function applyLayout() {
+    const keys = transport.value.toLowerCase();
+    if (!/^[a-z]{3}$/.test(keys) || new Set(keys).size !== 3) {
+      transport.value = tracks.dataset.keys || 'jkl';
+      toast('Choose three different letters.');
+    }
+    document.querySelector('#editorLayout').dataset.layout = layout.value;
+    tracks.dataset.keys = transport.value.toLowerCase();
+  }
+  try {
+    const prefs = JSON.parse(localStorage.getItem(workspace) || '{}');
+    if (prefs.layout) layout.value = prefs.layout;
+    if (prefs.keys) transport.value = prefs.keys;
+  } catch {}
+  applyLayout();
+  transport.onchange = layout.onchange = () => {
+    applyLayout();
+    try {
+      localStorage.setItem(workspace, JSON.stringify({ layout: layout.value, keys: tracks.dataset.keys }));
+    } catch {
+      toast('Layout available for this visit only.');
+    }
+  };
   const frame = () => video.presented ?? containingFrame(e, video.currentTime);
   const info = () => {
-    get('#bounds').textContent = (loop ? 'Looping ' : 'Range ') + clock(at(e,first)) + ' – ' + clock(at(e,end));
-    get('#markers').innerHTML = marks.map((m,i) => button(m.label + ' · ' + clock(at(e,m.f)), 'goMark', i, 'tight') +
-      button('Remove ' + m.label, 'dropMark', i, 'plain tight')).join('');
+    get('#bounds').textContent =
+      (loop ? 'Looping ' : 'Range ') + clock(at(e, first)) + ' – ' + clock(at(e, end));
+    get('#markers').innerHTML = marks
+      .map(
+        (m, i) =>
+          button(
+            m.label + ' · ' + clock(at(e, m.f)) + (m.end ? ' – ' + clock(at(e, m.end)) : ''),
+            'goMark',
+            i,
+            'tight',
+          ) + button('Remove ' + m.label, 'dropMark', i, 'plain tight'),
+      )
+      .join('');
   };
-  try { marks = JSON.parse(sessionStorage.getItem(key) || '[]').filter(m => typeof m?.label === 'string' && Number.isInteger(m.f) && m.f>=0 && m.f<c.frames).slice(0,100); } catch { marks = []; }
+  try {
+    marks = JSON.parse(sessionStorage.getItem(key) || '[]')
+      .filter(
+        (m) =>
+          typeof m?.label === 'string' &&
+          Number.isInteger(m.f) &&
+          m.f >= 0 &&
+          m.f < c.frames &&
+          (!m.end || (Number.isInteger(m.end) && m.end > m.f && m.end <= c.frames)),
+      )
+      .slice(0, 100);
+  } catch {
+    marks = [];
+  }
   info();
   const paint = () => {
     if (!box.open || !video.videoWidth || video.readyState < 2) return;
-    const a = tile(e.results.render.control, video.videoWidth, video.videoHeight, +value('magnify'), +value('panX'), +value('panY'));
-    if (canvas.width !== a.w || canvas.height !== a.h) { canvas.width = a.w; canvas.height = a.h; }
-    const draw = coords => ctx.drawImage(video, ...coords, 0,0,a.w,a.h);
+    const a = tile(
+      e.results.render.control,
+      video.videoWidth,
+      video.videoHeight,
+      +value('magnify'),
+      +value('panX'),
+      +value('panY'),
+    );
+    if (canvas.width !== a.w || canvas.height !== a.h) {
+      canvas.width = a.w;
+      canvas.height = a.h;
+    }
+    const draw = (coords) => ctx.drawImage(video, ...coords, 0, 0, a.w, a.h);
     draw(a.treatment);
     scope(ctx, get('#scopePlot'), get('#levels'), value('scopeType'));
-    const mode = value('comparison'), amount = +value('amount')/100;
+    const mode = value('comparison'),
+      amount = +value('amount') / 100;
     ctx.save();
     if (mode === 'wipe') {
       ctx.beginPath();
-      ctx.rect(0,0,amount*a.w,a.h);
+      ctx.rect(0, 0, amount * a.w, a.h);
       ctx.clip();
     }
     if (mode === 'mix') ctx.globalAlpha = amount;
@@ -118,9 +201,9 @@ export function mount(e, video, seekFrame, key) {
     if (mode !== 'treatment') draw(a.source);
     ctx.restore();
     if (mode === 'delta') {
-      const img = ctx.getImageData(0,0,a.w,a.h);
-      for (let i=0; i<img.data.length; i+=4) for (let j=0; j<3; j++) img.data[i+j] *= 4;
-      ctx.putImageData(img,0,0);
+      const img = ctx.getImageData(0, 0, a.w, a.h);
+      for (let i = 0; i < img.data.length; i += 4) for (let j = 0; j < 3; j++) img.data[i + j] *= 4;
+      ctx.putImageData(img, 0, 0);
     }
   };
   box.ontoggle = () => {
@@ -130,10 +213,20 @@ export function mount(e, video, seekFrame, key) {
   };
   box.oninput = paint;
   video.addEventListener('loadeddata', paint);
-  const play = () => video.play().catch(() => { loop = false; info(); toast('Playback unavailable.'); });
-  const restart = () => { video.currentTime = at(e,first)/1000 + 0.0001; play(); };
-  video.addEventListener('ended', () => { if (loop && box.isConnected) restart(); });
-  box.onclick = async ev => {
+  const play = () =>
+    video.play().catch(() => {
+      loop = false;
+      info();
+      toast('Playback unavailable.');
+    });
+  const restart = () => {
+    video.currentTime = at(e, first) / 1000 + 0.0001;
+    play();
+  };
+  video.addEventListener('ended', () => {
+    if (loop && box.isConnected) restart();
+  });
+  box.onclick = async (ev) => {
     const btn = ev.target.closest('button');
     if (!btn) return;
     const i = +btn.dataset.id;
@@ -142,29 +235,62 @@ export function mount(e, video, seekFrame, key) {
         try {
           if (document.fullscreenElement) await document.exitFullscreen();
           else await get('.screen').requestFullscreen();
-        } catch { toast('Full screen unavailable.'); }
+        } catch {
+          toast('Full screen unavailable.');
+        }
         break;
       case 'detachVideo':
-        try { await video.requestPictureInPicture(); } catch { toast('Picture-in-picture unavailable.'); }
+        try {
+          await video.requestPictureInPicture();
+        } catch {
+          toast('Picture-in-picture unavailable.');
+        }
         break;
-      case 'loopStart': first = frame(); end = Math.max(end,first+1); break;
-      case 'loopEnd': end = frame()+1; first = Math.min(first,end-1); break;
-      case 'playLoop': loop = true; restart(); break;
-      case 'stopLoop': loop = false; video.pause(); break;
-      case 'goMark': seekFrame(e,marks[i].f); break;
+      case 'loopStart':
+        first = frame();
+        end = Math.max(end, first + 1);
+        break;
+      case 'loopEnd':
+        end = frame() + 1;
+        first = Math.min(first, end - 1);
+        break;
+      case 'playLoop':
+        loop = true;
+        restart();
+        break;
+      case 'stopLoop':
+        loop = false;
+        video.pause();
+        break;
+      case 'goMark':
+        loop = false;
+        if (marks[i].end) {
+          first = marks[i].f;
+          end = marks[i].end;
+        }
+        seekFrame(e, marks[i].f);
+        break;
       case 'addMarker':
+      case 'rangeMarker':
       case 'dropMark':
-        if (btn.dataset.act === 'addMarker') {
+        if (btn.dataset.act !== 'dropMark') {
           if (!value('marker').trim() || marks.length >= 100) return toast('Name the marker. Limit 100.');
-          marks.push({label:value('marker').trim(),f:frame()});
+          marks.push({
+            label: value('marker').trim(),
+            ...(btn.dataset.act === 'rangeMarker' ? { f: first, end } : { f: frame() }),
+          });
           get('[name=marker]').value = '';
-        } else marks.splice(i,1);
-        try { sessionStorage.setItem(key,JSON.stringify(marks)); } catch { toast('Markers available until navigation only.'); }
+        } else marks.splice(i, 1);
+        try {
+          sessionStorage.setItem(key, JSON.stringify(marks));
+        } catch {
+          toast('Markers available until navigation only.');
+        }
         break;
     }
     info();
   };
-  return f => {
+  return (f) => {
     if (loop && !video.paused && !video.seeking && (f >= end || f < first)) restart();
     if (!box.open || previous === f) return;
     previous = f;

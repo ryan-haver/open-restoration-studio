@@ -347,6 +347,7 @@ async def finish_mix(st, q, e, proof):
     )
     rejects(Problem, change, st, e, "bed", **bed)
     e = change(st, e, "bed", **bed, checked=True)
+    e = change(st, e, "levels", bedGain=-3, dialogueGain=0, bus={"stems": True, "duck": 4})
     e = await checked(st, q, e, "mix")
     z = st.results(e)["mix"]
     assert z["complete"] and z["samples"] == 441600 and z["placed"] == 2, z
@@ -358,6 +359,15 @@ async def finish_mix(st, q, e, proof):
     with wave.open(str(folder / "dialogue.wav"), "rb") as w:
         assert w.getnframes() == 441600 and w.getsampwidth() == 3
         data = read24(w, 441600)[:, 0]
+    import numpy as np
+
+    assert z["characterStems"] and z["stereoCorrelation"] > 0.99
+    combined = np.zeros_like(data)
+    for name in z["characterStems"].values():
+        with wave.open(str(folder/name),"rb") as stem:
+            assert stem.getnframes() == 441600
+            combined += read24(stem,441600)[:,0]
+    assert np.allclose(combined,data,atol=2e-7)
     markers = []
     for row in e["draft"]["cues"]:
         placement = e["draft"]["selected"][row["id"]]

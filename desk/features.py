@@ -102,12 +102,17 @@ def inspect(listing=query):
             f"This {tool} has no Matroska demuxer.",
         )
     missing = []
+    optional = []
     for flag, required in MANDATORY.items():
-        missing.extend(sorted(required - names(listing("ffmpeg", flag), flag)))
+        present = names(listing("ffmpeg", flag), flag)
+        if flag == "-filters":
+            from .treatments import REPAIRS
+            optional = [key for key, expr in REPAIRS.items() if expr.split("=")[0] in present]
+        missing.extend(sorted(required - present))
     require(
         not missing, "Install a full FFmpeg build. Missing " + ", ".join(missing) + "."
     )
-    return dict(**versions, dvd=dvd, python=sys.version.split()[0], manual=True)
+    return dict(**versions, dvd=dvd, python=sys.version.split()[0], manual=True, repairs=optional)
 
 
 if __name__ == "__main__":

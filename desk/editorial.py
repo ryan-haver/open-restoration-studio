@@ -80,6 +80,28 @@ def summary(st, key):
     }
 
 
+def compare(st, ep, seq):
+    require(type(seq) is int and 0 < seq < 2**63, "Choose a checkpoint.")
+    saved = st.sql(
+        "SELECT payload FROM edit_states WHERE episode=? AND stack='point' AND seq=?",
+        ep["id"],
+        seq,
+    ).fetchone()
+    require(saved, "This checkpoint is no longer available.")
+    target = json.loads(zlib.decompress(saved[0]))
+    before = target["draft"]
+    same = "conform" in ep["versions"] and ep["versions"]["conform"] == target[
+        "versions"
+    ].get("conform")
+    return dict(
+        changed=describe(ep["draft"], before),
+        same=same,
+        cues=before["cues"] if same else [],
+        ranges=before["ranges"] if same else [],
+        selected=before["selected"] if same else {},
+    )
+
+
 def restore(st, ep, target):
     previous = ep["draft"]
     d = target["draft"]

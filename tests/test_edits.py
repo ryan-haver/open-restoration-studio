@@ -55,6 +55,29 @@ class Edits(unittest.TestCase):
         self.edit("deletePoint", seq=seq, checked=True)
         self.assertFalse(self.history()["points"])
 
+    def test_template_and_report(self):
+        from desk import notes
+        from desk.core import code
+
+        self.edit("saveTerm", bookRev=0, source="name", english="Name")
+        data = dict(
+            name="Second",
+            requestId=code(),
+            template=self.project,
+            bible=True,
+            titles=True,
+        )
+        project = self.st.setup_project(data)["id"]
+        self.assertEqual(project, self.st.setup_project(data)["id"])
+        self.assertEqual(len(notes.book(self.st, "series." + project)["entries"]), 1)
+        report = notes.report(self.st, project)
+        self.assertEqual(len(report["episodes"]), 1)
+        self.assertEqual(report["episodes"][0]["name"], "Pilot")
+        self.assertFalse(
+            report["assetBytes"] or report["jobs"] or report["total"]["holds"]
+        )
+        self.assertNotEqual(report["episodes"][0]["episode"], self.key)
+
     def test_terminology_and_memory(self):
         from desk import notes, language
 
@@ -79,6 +102,36 @@ class Edits(unittest.TestCase):
             self.st.update(ep, "withdraw", {})
         self.assertFalse(notes.memory(self.st, other, "甲"))
 
+    def test_recover_matching_shot_only(self):
+        from desk import editorial
+        from desk.core import code, encode
+
+        with self.st.db:
+            ep = self.st.get(self.key)
+            jid = code()
+            ep["versions"]["conform"] = jid
+            self.st.sql(
+                "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) "
+                "VALUES(?,?,1,'conform','done','','','',?)",
+                jid,
+                self.key,
+                encode({"clock": {"frames": 50}, "localSize": [320, 180]}),
+            )
+            self.st.update(ep, "fixture", {})
+        original = [
+            dict(first=0, end=20, use="clean"),
+            dict(first=20, end=50, use="soft"),
+        ]
+        self.edit("shots", ranges=original)
+        self.edit("savePoint", label="Original")
+        point = editorial.summary(self.st, self.key)["points"][0]["seq"]
+        self.edit("shots", ranges=[dict(x, use="scale") for x in original])
+        ep = self.edit("restoreItem", seq=point, index=0, kind="shot", checked=True)
+        self.assertEqual([r["use"] for r in ep["draft"]["ranges"]], ["clean", "scale"])
+        self.edit("shots", ranges=[dict(first=0, end=50, use="scale")])
+        with self.assertRaises(Problem):
+            self.edit("restoreItem", seq=point, index=0, kind="shot", checked=True)
+
     def test_hold_survives_restore(self):
         from desk import notes
         from desk.core import code, encode
@@ -97,6 +150,7 @@ class Edits(unittest.TestCase):
                 encode({"clock": {"frames": 50}}),
             )
             self.st.update(ep, "fixture", {})
+        before = self.st.get(self.key)["rev"]
         self.edit(
             "fileIssue",
             frame=12,
@@ -105,6 +159,7 @@ class Edits(unittest.TestCase):
             bookRev=0,
             note="Clipped",
         )
+        self.assertEqual(before, self.st.get(self.key)["rev"])
         issues = notes.book(self.st, "qc." + self.key)
         key = issues["entries"][0]["id"]
         self.edit("restorePoint", seq=point, checked=True)

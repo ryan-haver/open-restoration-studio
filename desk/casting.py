@@ -281,6 +281,7 @@ def proof(ep):
             bed=d["bed"],
             dialogueGain=d["dialogueGain"],
             bedGain=d["bedGain"],
+            **({"bus":d["bus"]} if "bus" in d else {}),
         )
     )
 

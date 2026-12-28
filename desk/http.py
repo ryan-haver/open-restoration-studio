@@ -282,6 +282,11 @@ def board(root, inbox, hosts, stop=None, config=None):
         create = store.setup_project if "requestId" in data else store.project
         return web.json_response(create(data), status=201)
 
+    @routes.get("/v1/projects/{key}/workload")
+    async def workload(req):
+        from .notes import report
+        return web.json_response(report(store, req.match_info["key"]))
+
     @routes.post("/v1/projects/{key}/episodes")
     async def addcut(req):
         return web.json_response(
@@ -366,6 +371,9 @@ def board(root, inbox, hosts, stop=None, config=None):
         require(type(rev) is int, "Load the latest episode first.")
         ep = store.get(key, rev)
         studio_access.action(store, key, action, p)
+        if action == "comparePoint":
+            from .editorial import compare
+            return web.json_response(compare(store, ep, p.get("seq")))
         if action == "findTranslation":
             from .notes import memory
             return web.json_response({"matches": memory(store, ep, p.get("source"))})
@@ -548,6 +556,7 @@ def board(root, inbox, hosts, stop=None, config=None):
             in {
                 "master.mkv",
                 "english.srt",
+                "embedded.srt",
                 "checks.json",
                 "english.ass",
                 "dialogue.wav",
@@ -565,7 +574,7 @@ def board(root, inbox, hosts, stop=None, config=None):
                 "review.mp4",
                 "performance.mp4",
             }
-            or re.fullmatch(r"(?:voice|take)-\d+\.wav", name),
+            or re.fullmatch(r"(?:voice|take|character)-\d+\.wav", name),
             "Choose a published output.",
         )
         path = await verify(job, name)

@@ -133,6 +133,12 @@ def amend(d, action, p, results):
             "Inspect the selected picture and listen before confirming.",
         )
         cadence.select(d, p, results["probe"])
+        index = p.get("subtitleTrack")
+        if index is not None:
+            available = results["probe"].get("subs", [])
+            index = number(index, 0, len(available)-1)
+            require(available[index].get("text"), "Choose a text track. Bitmap tracks need separate OCR.")
+        d["subtitleTrack"] = index
         d.update(treatments.defaults())
         d.update(confirmed=True, cues=[], languageOK=False, tail=p.get("tail") is True)
         return "conform"
@@ -245,9 +251,20 @@ class Store:
                 saved = json.loads(prior[0])
                 require(saved["basis"] == basis, "This setup already finished. Reopen Projects.")
                 return saved["result"]
-            project = self._insert_project(p)
+            if "template" in p:
+                source = self.data("projects", p["template"])
+                project = self._insert_project(dict(source, name=p.get("name")))
+                if p.get("bible") is True:
+                    terms = notes.book(self,"series." + source["id"])
+                    self.sql("INSERT INTO notebooks VALUES(?,?,?)","series."+project["id"],1,encode(terms["entries"]))
+                if p.get("titles") is True:
+                    for row in self.sql("SELECT json_extract(data,'$.name') FROM episodes "
+                                        "WHERE project=? ORDER BY rowid",source["id"]).fetchall():
+                        self._insert_episode(project["id"],{"name":row[0]})
+            else:
+                project = self._insert_project(p)
             result = {"id": project["id"]}
-            if not p.get("fromInbox"):
+            if "template" not in p and not p.get("fromInbox"):
                 episode = self._insert_episode(project["id"], {"name": p.get("episode")})
                 result["episode"] = episode["id"]
             self.sql(
@@ -491,7 +508,36 @@ class Store:
         with self.db:
             ep = self.get(key, rev)
             results = self.results(ep)
-            if action in notes.ACTIONS:
+            if action == "restoreItem":
+                require(p.get("checked") is True and not self.sql(
+                    "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')", key
+                ).fetchone(), "Confirm the change and wait for episode jobs.")
+                saved = editorial.compare(self, ep, p.get("seq"))
+                require(saved["same"], "Restore only on the same reference.")
+                kind = one(p.get("kind"), ("cue","shot","take"))
+                choices = saved["ranges"] if kind == "shot" else saved["cues"]
+                index = number(p.get("index"), 0, len(choices)-1)
+                item = choices[index]
+                d = ep["draft"]
+                if kind == "cue":
+                    rows = [r for r in d["cues"] if r["id"] != item["id"]] + [item]
+                    stage = amend(d, "cues", {"cues": sorted(rows, key=lambda r:r["in"])}, results)
+                elif kind == "shot":
+                    ranges = d["ranges"]
+                    match = next((i for i,r in enumerate(ranges)
+                                  if (r["first"],r["end"]) == (item["first"],item["end"])), None)
+                    require(match is not None, "Shot boundaries have changed.")
+                    ranges[match] = item
+                    treatments.review_shots(ep, results, {"ranges":ranges}, self)
+                    stage = "sample"
+                else:
+                    take = saved["selected"].get(item["id"])
+                    require(take, "Choose a checkpoint with a selected take.")
+                    casting.choose_take(self, ep, dict(take, reviewer=p.get("reviewer"), heard=True))
+                    stage = "mix"
+                self.invalidate(ep, stage)
+                self.update(ep, action, {"point":p["seq"], "kind":kind, "index":index})
+            elif action in notes.ACTIONS:
                 notes.edit(self, ep, action, p)
             elif action in editorial.ACTIONS:
                 editorial.change(self, ep, action, p)

@@ -163,7 +163,9 @@ def info(args, audio=0):
         ],
         subs=[
             dict(
-                codec=s["codec_name"], language=s.get("tags", {}).get("language", "und")
+                codec=s["codec_name"], language=s.get("tags", {}).get("language", "und"),
+                forced=bool(s.get("disposition", {}).get("forced")),
+                text=s["codec_name"] in ("subrip","webvtt","mov_text","ass","ssa","text")
             )
             for s in streams
             if s["codec_type"] == "subtitle"
@@ -402,6 +404,18 @@ def decoded_hash(args, track, filters=()):
     return data.decode().strip().split("=")[1]
 
 
+def embedded(args, index, path):
+    from .core import MAX_TEXT
+    from .srt import entries
+
+    ff("-copyts", *args, "-map", f"0:s:{index}", "-c:s", "srt", "-fs", str(MAX_TEXT + 1),
+       "-avoid_negative_ts", "disabled", path, why="Cannot extract this subtitle stream. Reconfirm without the track.")
+    require(path.stat().st_size < MAX_TEXT, "Embedded text exceeds the draft limit. Reconfirm without extraction.")
+    count = sum(1 for _ in entries(path))
+    require(0 < count <= 6000, "Select a track of up to 6000 cues.")
+    return count
+
+
 def prepare_reference(spec, out, report):
     d = spec["episode"]["draft"]
     analysis = spec["results"]["probe"]
@@ -516,6 +530,11 @@ def prepare_reference(spec, out, report):
         audioMethod=method,
         sound=audit,
     )
+    if d.get("subtitleTrack") is not None:
+        report("Extracting the selected subtitle stream", 82)
+        index = d["subtitleTrack"]
+        count = embedded(args, index, out/"embedded.srt")
+        mapping["embedded"] = dict(analysis["subs"][index], index=index, count=count)
     report("Suggesting possible cuts", 85)
     cuts, limited = cadence.scene_cuts(reference, final)
     mapping.update(suggested=cuts, truncated=limited, localSize=meta["size"], filter=vf)

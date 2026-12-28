@@ -51,6 +51,74 @@ class Derivatives(unittest.TestCase):
         )
         self.sha = digest(doc)
 
+    def test_embedded_forced_text(self):
+        from desk.media import embedded, info
+        from desk.srt import entries
+
+        sub = self.d / "fixture.srt"
+        sub.write_text(
+            "1\n00:00:00,040 --> 00:00:00,320\n日本語 & test\n", encoding="utf8"
+        )
+        movie = self.d / "subtitle.mkv"
+        ff(
+            "-i",
+            self.movie,
+            "-i",
+            sub,
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-c",
+            "copy",
+            "-disposition:s:0",
+            "forced",
+            movie,
+        )
+        meta = info(["-i", movie])
+        self.assertTrue(meta["subs"][0]["forced"] and meta["subs"][0]["text"])
+        out = self.d / "output.srt"
+        self.assertEqual(embedded(["-i", movie], 0, out), 1)
+        self.assertEqual(list(entries(out)), [(40, 320, "日本語 & test")])
+
+    def test_optional_repairs_keep_frames(self):
+        from desk.treatments import REPAIRS
+        from desk.features import inspect
+
+        for name in inspect()["repairs"]:
+            with self.subTest(filter=name):
+                rows = ff(
+                    "-i",
+                    self.movie,
+                    "-map",
+                    "0:v:0",
+                    "-vf",
+                    REPAIRS[name],
+                    "-fps_mode",
+                    "passthrough",
+                    "-f",
+                    "framehash",
+                    "-",
+                )
+                self.assertEqual(
+                    sum(not line.startswith(b"#") for line in rows.splitlines()), 10
+                )
+
+    def test_automation_and_polarity(self):
+        from desk.sound import duck_envelope, phase_stats, correlation
+        import numpy as np
+
+        events = [(4000, 9000), (8000, 10000)]
+        total = duck_envelope(0, 24000, events, 6)
+        chunks = np.concatenate(
+            [duck_envelope(a, b, events, 6) for a, b in [(0, 6000), (6000, 24000)]]
+        )
+        self.assertTrue(np.array_equal(total, chunks))
+        self.assertAlmostEqual(float(total[8800, 0]), 10 ** (-6 / 20), places=6)
+        self.assertEqual(total[0, 0], total[-1, 0])
+        self.assertEqual(correlation(phase_stats([[1, -1], [-1, 1]])), -1)
+        self.assertIsNone(correlation(phase_stats([[0, 0]])))
+
     def test_readback(self):
         for profile in (
             "preservation",

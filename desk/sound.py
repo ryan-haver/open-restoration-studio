@@ -276,6 +276,36 @@ def source_bed(spec, out, n):
     return name
 
 
+def duck_envelope(start, stop, events, depth):
+    """Linear dB automation over the union of audible take intervals."""
+    import numpy as np
+
+    lead, tail = RATE // 20, RATE // 4
+    envelope = np.zeros(stop-start, dtype=np.float32)
+    for a,b,*_ in events:
+        if a-lead >= stop:
+            break
+        if b+tail <= start:
+            continue
+        left, right = max(start,a-lead), min(stop,b+tail)
+        t = np.arange(left,right,dtype=np.int64)
+        gain = np.minimum(1, np.minimum((t-a+lead)/lead, (b+tail-t)/tail))
+        part = envelope[left-start:right-start]
+        np.maximum(part,gain,out=part)
+    return np.power(10, -depth*envelope[:,None]/20)
+
+
+def phase_stats(block):
+    import numpy as np
+    left,right = np.asarray(block,dtype=np.float64).T
+    return np.array([left@left,right@right,left@right])
+
+
+def correlation(totals):
+    left,right,cross = totals
+    return round(float(cross / (left*right)**0.5),5) if left and right else None
+
+
 def mix(spec, out, report):
     """Accumulate in floating point by short blocks. Fail release on clip or incomplete cast."""
     import numpy as np
@@ -323,6 +353,14 @@ def mix(spec, out, report):
     )
     report("Checking the session and stems", 10)
     bed = source_bed(spec, out, n) if d["bed"] else None
+    bus = d.get("bus",{})
+    speakers = {r["id"]:r["speaker"] for r in spoken if r["id"] in d["selected"]}
+    stems = {name:f"character-{index:03}.wav"
+             for index,name in enumerate(sorted(set(speakers.values())),1)} if bus.get("stems") else {}
+    require(len(stems)<=32,"Export up to 32 separate characters per session.")
+    if stems:
+        space(out, n*(17+3*len(stems)) + 128*MIB + preview.stat().st_size + int(n*0.6))
+    phase = np.zeros(3)
     peaks = [0.0, 0.0]
     sorted_events = sorted(events, key=lambda item: item[0])
     with ExitStack() as stack:
@@ -332,6 +370,11 @@ def mix(spec, out, report):
         if effect:
             final = stack.enter_context(wave.open(str(out / "english-mix.wav"), "wb"))
             final.setparams((2, 3, RATE, 0, "NONE", "NONE"))
+        writers = {}
+        for character, name in stems.items():
+            f = stack.enter_context(wave.open(str(out/name),"wb"))
+            f.setparams((1,3,RATE,0,"NONE","NONE"))
+            writers[character] = f
         pos = 0
         pending = []
         for start in range(0, n, RATE * 4):
@@ -339,6 +382,7 @@ def mix(spec, out, report):
             if start % (RATE * 28) == 0:
                 report("Placing dialogue by sample", 18 + 64 * start / n)
             block = np.zeros((stop - start, 1), np.float32)
+            channels = {}
             pending = [event for event in pending if event[1] > start]
             while pos < len(sorted_events) and sorted_events[pos][0] < stop:
                 pending.append(sorted_events[pos])
@@ -352,19 +396,34 @@ def mix(spec, out, report):
                         len(data) == right - left,
                         "A performance ended before its recorded out point.",
                     )
-                    block[left - start : right - start] += data * (
-                        10 ** (choice["gain"] / 20)
-                    )
+                    data *= 10 ** (choice["gain"] / 20)
+                    block[left-start:right-start] += data
+                    if writers:
+                        character = speakers[choice["cue"]]
+                        if character not in channels:
+                            channels[character] = np.zeros_like(block)
+                        channels[character][left-start:right-start] += data
+            if writers:
+                silence = np.zeros_like(block)
+                for character, writer in writers.items():
+                    layer = channels.get(character,silence)
+                    if abs(layer).max() >= 1:
+                        require(False, "Reduce the level of a clipping character track.")
+                    write24(writer,layer)
             peaks[0] = max(peaks[0], float(abs(block).max()))
             write24(dialogue, block)
             if effect:
                 background = read24(effect, stop - start)
+                if bus.get("duck"):
+                    background *= duck_envelope(start,stop,sorted_events,bus["duck"])
                 stereo = background * 10 ** (d["bedGain"] / 20) + block * (
                     2**-0.5 * 10 ** (d["dialogueGain"] / 20)
                 )
                 peaks[1] = max(peaks[1], float(abs(stereo).max()))
+                phase += phase_stats(stereo)
                 write24(final, stereo)
-    for name, ch in (("dialogue.wav", 1), ("english-mix.wav", 2), ("effects.wav", 2)):
+    for name, ch in (("dialogue.wav", 1), ("english-mix.wav", 2), ("effects.wav", 2),
+                     *((name,1) for name in stems.values())):
         if not bed and ch == 2:
             continue
         with wave.open(str(out / name), "rb") as f:
@@ -377,7 +436,15 @@ def mix(spec, out, report):
     meter = read_meter(out / ("english-mix.wav" if bed else "dialogue.wav"))
     if any(v >= 1 for v in peaks) or meter["truePeakDb"] > -1:
         issues.append(dict(cue=None, reason="Reduce level for peak headroom"))
+    phase_value = correlation(phase)
+    if phase_value is not None and phase_value < -0.6:
+        issues.append(dict(cue=None, reason="Check channel polarity and mono compatibility"))
+    if bed and bus.get("lufs") and abs(meter["lufs"]-bus["lufs"]) > 1:
+        issues.append(dict(cue=None, reason="Adjust balance to within 1 LU of the selected target"))
     report_data = dict(
+        characterStems=stems,
+        stereoCorrelation=phase_value,
+        bus=bus,
         complete=bool(bed and not missing and not issues),
         dialogueOnly=not bed,
         samples=n,

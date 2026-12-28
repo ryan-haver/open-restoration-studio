@@ -29,7 +29,9 @@ const methods = {
 };
 const models = { anime6b: 'Anime6B · protected', animevideo: 'AnimeVideo · protected' };
 function options() {
-  const available = {};
+  const labels = {deblock:'Light deblocking',deband:'Gentle debanding',deflicker:'Deflicker · whole shot only',
+    dering:'Light ringing reduction',grain:'Fine fixed grain',dust:'Isolated luma specks'};
+  const available = Object.fromEntries((state.desk.features?.repairs || []).map(k=>[k,labels[k]]));
   if (state.ep.draft.mode !== 'manual')
     for (const [k, name] of Object.entries(models))
       if (state.desk.providers[k]?.available) available[k] = name;
@@ -79,12 +81,12 @@ function sampleForm(e) {
     (k) => d.models[k] !== state.desk.providers[k]?.identity || !state.desk.providers[k]?.available,
   );
   const known = { ...opts, archive: 'Copy reference · FFV1' };
-  if (!known[d.treatment]) known[d.treatment] = models[d.treatment] + ' (unavailable)';
+  if (!known[d.treatment]) known[d.treatment] = (models[d.treatment] || d.treatment) + ' (unavailable)';
   const help = missing
     ? 'A chosen provider is missing or changed. Verify it or change your selection.'
     : d.mode === 'manual'
       ? 'All processing is local and model-free.'
-      : Object.keys(opts).length > 3
+      : Object.keys(opts).some(k=>k in models)
         ? 'New detail is blended with a conventional resize. Inspect faces at full resolution.'
         : 'No local picture models configured. Conventional options are available.';
   return form(
@@ -104,7 +106,7 @@ function sampleForm(e) {
         },
         d.size,
       ) +
-      `<small>${help}</small><div id="influence" ${d.treatment in models || d.ranges.some((r) => r.use in models) ? '' : 'hidden'}>${num('Model contribution (%)', 'strength', d.strength, 75, 10)}<small>Protected regions always use the conventional image.</small></div>
+      `<small>${help} Compare every repair against the original. Deflicker needs complete shots of 5–1200 frames within the sample. Avoid flashes, intentional holds and fades.</small><div id="influence" ${d.treatment in models || d.ranges.some((r) => r.use in models) ? '' : 'hidden'}>${num('Model contribution (%)', 'strength', d.strength, 75, 10)}<small>Protected regions always use the conventional image.</small></div>
  <div class="grid keep">${num('Start frame', 'sampleStart', d.sampleStart, c.frames - 1)}${num('Seconds', 'sampleLength', d.sampleLength, 45, 5)}</div>
  <small id="estimate"></small>` +
       (e.draft.mode === 'automated'

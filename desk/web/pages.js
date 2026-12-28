@@ -45,6 +45,7 @@ export function project(id) {
     pageHead(
       p.name,
       projectSubtitle(p, eps.length),
+      button('Production report','workload',id) + button('Use as template','template',id) +
       button('Add from inbox', 'batch', id) + button('＋ Add episode', 'episode', id, 'primary'),
     ) +
     series(id)
@@ -245,6 +246,8 @@ function source(e) {
  ${form(
    'confirm',
    sourceOptions(r) +
+     (r.subs.some(s=>s.text) ? select('Extract text subtitles', 'subtitleTrack',
+       {'skip':'Skip', ...Object.fromEntries(r.subs.flatMap((s,i)=>s.text? [['s'+i,'Track '+(i+1)+' · '+s.language+' · '+s.codec+(s.forced?' · forced':'')]]:[]))},'skip') : '') +
      check('Allow a measured audio tail adjustment of up to 500 ms.', 'tail') +
      check('I checked the program, performance and picture timing.', 'confirmed', false, true) +
      submit('Build lossless reference'),

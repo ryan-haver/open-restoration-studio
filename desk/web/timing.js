@@ -1,25 +1,41 @@
+import { timeline, edl } from './cutlist.js';
 import { at, fc } from './cue-review.js';
 import { $, button, clock, form, h, input, openDialog, select, state, submit } from './ui.js';
 
 export function retime(e, p) {
-  const rows = e.draft.cues, c = e.results.conform.clock;
-  const first = +p.first - 1, last = +p.last - 1, shift = +p.shift, speed = +p.scale, tolerance = +p.snap;
-  if (![first, last, shift, tolerance].every(Number.isSafeInteger) ||
-      first < 0 || last < first || last >= rows.length || !(speed >= 10 && speed <= 1000) ||
-      tolerance < 0 || tolerance > 500) throw Error('Check the selection, shift and time scale.');
+  const rows = e.draft.cues,
+    c = e.results.conform.clock;
+  const first = +p.first - 1,
+    last = +p.last - 1,
+    shift = +p.shift,
+    speed = +p.scale,
+    tolerance = +p.snap;
+  if (
+    ![first, last, shift, tolerance].every(Number.isSafeInteger) ||
+    first < 0 ||
+    last < first ||
+    last >= rows.length ||
+    !(speed >= 10 && speed <= 1000) ||
+    tolerance < 0 ||
+    tolerance > 500
+  )
+    throw Error('Check the selection, shift and time scale.');
   const anchor = rows[first].in;
-  const cuts = [...new Set([c.lead, ...e.draft.ranges.map(r => at(e, r.first)), c.end])].sort((a, b) => a - b);
-  const move = t => {
-    let m = anchor + shift + Math.round((t - anchor) * speed / 100);
+  const cuts = [...new Set([c.lead, ...e.draft.ranges.map((r) => at(e, r.first)), c.end])].sort(
+    (a, b) => a - b,
+  );
+  const move = (t) => {
+    let m = anchor + shift + Math.round(((t - anchor) * speed) / 100);
     if (p.frames && m >= c.lead && m <= c.end) m = at(e, fc(e, m));
     if (!tolerance) return m;
-    let lo = 0, hi = cuts.length;
+    let lo = 0,
+      hi = cuts.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       if (cuts[mid] < m) lo = mid + 1;
       else hi = mid;
     }
-    const near = lo === cuts.length || (lo && m - cuts[lo-1] <= cuts[lo] - m) ? cuts[lo-1] : cuts[lo];
+    const near = lo === cuts.length || (lo && m - cuts[lo - 1] <= cuts[lo] - m) ? cuts[lo - 1] : cuts[lo];
     return Math.abs(m - near) <= tolerance ? near : m;
   };
   let previous = c.lead;
@@ -36,22 +52,25 @@ export function retime(e, p) {
   return { cues, changes };
 }
 
-const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const escape = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 export function captions(rows, format, column, signs) {
-  if (signs) rows = rows.filter(r => r.kind === 'sign');
+  if (signs) rows = rows.filter((r) => r.kind === 'sign');
   if (!rows.length) throw Error('No matching cues.');
   const xml = format === 'ttml';
   const parts = rows.map((r, i) => {
     const text = r[column]?.trim();
     if (!text || /\n\s*\n|[\x00-\x08\x0b-\x1f]/.test(text))
       throw Error(`Check missing wording, blank lines or control characters at cue ${i + 1}.`);
-    const a = clock(r.in), b = clock(r.out);
+    const a = clock(r.in),
+      b = clock(r.out);
     if (r.out >= 86400000) throw Error('Choose an episode shorter than 24 hours.');
-    return xml ? `<p begin="${a}" end="${b}">${escape(text).replaceAll('\n', '<br/>')}</p>` :
-      `${a} --> ${b}\n${escape(text)}`;
+    return xml
+      ? `<p begin="${a}" end="${b}">${escape(text).replaceAll('\n', '<br/>')}</p>`
+      : `${a} --> ${b}\n${escape(text)}`;
   });
-  return xml ? `<?xml version="1.0" encoding="UTF-8"?>\n<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="${column === 'en' ? 'en' : 'und'}"><body><div xml:space="preserve">${parts.join('')}</div></body></tt>\n` :
-    'WEBVTT\n\n' + parts.join('\n\n') + '\n';
+  return xml
+    ? `<?xml version="1.0" encoding="UTF-8"?>\n<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="${column === 'en' ? 'en' : 'und'}"><body><div xml:space="preserve">${parts.join('')}</div></body></tt>\n`
+    : 'WEBVTT\n\n' + parts.join('\n\n') + '\n';
 }
 
 export function download(name, text) {
@@ -62,46 +81,70 @@ export function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-export const timingTools = () => '<details class="stack"><summary>Timing &amp; draft exports</summary>' +
-  button('Retime selection', 'retime') + form('captions',
+export const timingTools = () =>
+  '<details class="stack"><summary>Timing &amp; draft exports</summary>' +
+  button('Retime selection', 'retime') +
+  form(
+    'captions',
     select('Wording', 'column', { en: 'English', source: 'Source' }, 'en') +
-    select('Included lines', 'rows', { all: 'All', signs: 'Signs only' }, 'all') +
-    select('Caption format', 'format', { vtt: 'WebVTT', ttml: 'TTML' }, 'vtt') +
-    '<small>Working copy only. Plain text and timing, without styling or release approval.</small>' +
-    submit('Download draft', '')) + '</details>';
+      select('Included lines', 'rows', { all: 'All', signs: 'Signs only' }, 'all') +
+      select('Caption format', 'format', { vtt: 'WebVTT', ttml: 'TTML' }, 'vtt') +
+      '<small>Working copy only. Plain text and timing, without styling or release approval.</small>' +
+      submit('Download draft', ''),
+  ) +
+  '</details>';
 
 export function initTiming(handlers, forms, change) {
+  handlers.cuts = (format) => {
+    const content = format === 'edl' ? edl(state.ep) : timeline(state.ep);
+    download('reference-cuts.' + format, content);
+  };
   let preview;
   handlers.retime = () => {
     const total = state.ep.draft.cues.length;
     const num = (label, name, value, min, max, step = 1) =>
       input(label, name, value, `type="number" min="${min}" max="${max}" step="${step}" required`);
     preview = null;
-    openDialog('Retime selection', form('timePreview',
-      num('First cue', 'first', 1, 1, total) + num('Last cue', 'last', total, 1, total) +
-      num('Shift in milliseconds', 'shift', 0, -86400000, 86400000) +
-      num('Scale from first cue (%)', 'scale', 100, 10, 1000, 0.000001) +
-      select('Frame alignment', 'frames', { '': 'Keep milliseconds', yes: 'Nearest frame' }, '') +
-      num('Snap to saved cuts and program ends within ms (0 disables)', 'snap', 0, 0, 500) +
-      submit('Preview timing')) + '<div id="timeDelta" class="stack" role="status"></div>');
-    $('[data-form=timePreview]').oninput = () => { preview = null; $('#timeDelta').replaceChildren(); };
+    openDialog(
+      'Retime selection',
+      form(
+        'timePreview',
+        num('First cue', 'first', 1, 1, total) +
+          num('Last cue', 'last', total, 1, total) +
+          num('Shift in milliseconds', 'shift', 0, -86400000, 86400000) +
+          num('Scale from first cue (%)', 'scale', 100, 10, 1000, 0.000001) +
+          select('Frame alignment', 'frames', { '': 'Keep milliseconds', yes: 'Nearest frame' }, '') +
+          num('Snap to saved cuts and program ends within ms (0 disables)', 'snap', 0, 0, 500) +
+          submit('Preview timing'),
+      ) + '<div id="timeDelta" class="stack" role="status"></div>',
+    );
+    $('[data-form=timePreview]').oninput = () => {
+      preview = null;
+      $('#timeDelta').replaceChildren();
+    };
   };
-  forms.timePreview = p => {
+  forms.timePreview = (p) => {
     const e = state.ep;
     const { cues, changes } = retime(e, p);
     preview = { e, cues };
-    $('#timeDelta').innerHTML = changes.length ?
-      `<p>${changes.length} changed. Recheck language, takes, mix and delivery.</p><div class="cues">${changes.map(x =>
-        `<p>#${x.n} ${h(x.old.en || x.old.source)}<br>${clock(x.old.in)} – ${clock(x.old.out)}<br>→ ${clock(x.a)} – ${clock(x.b)}</p>`
-      ).join('')}</div>` + button('Apply timing', 'timeApply') : '<p>No timing changes.</p>';
+    $('#timeDelta').innerHTML = changes.length
+      ? `<p>${changes.length} changed. Recheck language, takes, mix and delivery.</p><div class="cues">${changes
+          .map(
+            (x) =>
+              `<p>#${x.n} ${h(x.old.en || x.old.source)}<br>${clock(x.old.in)} – ${clock(x.old.out)}<br>→ ${clock(x.a)} – ${clock(x.b)}</p>`,
+          )
+          .join('')}</div>` + button('Apply timing', 'timeApply')
+      : '<p>No timing changes.</p>';
   };
   handlers.timeApply = () => {
     if (preview?.e !== state.ep) throw Error('Preview this revision again.');
     return change(preview.cues);
   };
-  forms.captions = p => {
+  forms.captions = (p) => {
     const e = state.ep;
-    download(`draft-${e.id}-r${e.rev}-${p.column}-${p.rows}.${p.format}`,
-      captions(e.draft.cues, p.format, p.column, p.rows === 'signs'));
+    download(
+      `draft-${e.id}-r${e.rev}-${p.column}-${p.rows}.${p.format}`,
+      captions(e.draft.cues, p.format, p.column, p.rows === 'signs'),
+    );
   };
 }

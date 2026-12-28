@@ -47,6 +47,7 @@ def author():
 def edit(st, ep, action, p):
     shared = action in ("saveTerm", "removeTerm")
     scope = "series." + ep["project"] if shared else "qc." + ep["id"]
+    released = ep["signatures"].get("release")
     current = book(st, scope)
     if type(p.get("bookRev")) is not int or p["bookRev"] != current["rev"]:
         raise Conflict("The notebook changed. Reload before editing.")
@@ -128,10 +129,73 @@ def edit(st, ep, action, p):
         data,
     )
     receipt = dict(item=item["id"], bookRevision=current["rev"] + 1)
-    if shared:
-        st.record(ep, action, receipt)
+    if not shared:
+        receipt["state"] = item["state"]
+    if released and not ep["signatures"].get("release"):
+        st.update(ep, action, receipt)
     else:
-        st.update(ep, action, receipt | {"state": item["state"]})
+        # A notebook reply does not supersede an in-flight media render.
+        st.record(ep, action, receipt)
+
+
+def report(st, project):
+    st.data("projects", project)
+    rows = []
+    for r in st.sql(
+        "SELECT data FROM episodes WHERE project=? ORDER BY rowid", project
+    ):
+        ep = json.loads(r[0])
+        issues = book(st, "qc." + ep["id"])["entries"]
+        rows.append(
+            dict(
+                episode=ep["id"],
+                name=ep["name"],
+                revision=ep["rev"],
+                cues=len(ep["draft"]["cues"]),
+                selected=len(ep["draft"]["selected"]),
+                holds=sum(
+                    x["severity"] == "block" and x["state"] != "closed" for x in issues
+                ),
+                assignments=[
+                    {
+                        k: x[k]
+                        for k in (
+                            "id",
+                            "track",
+                            "severity",
+                            "frame",
+                            "owner",
+                            "due",
+                            "state",
+                        )
+                    }
+                    for x in issues
+                    if x["state"] != "closed"
+                ],
+            )
+        )
+    jobs = {
+        r[0]: r[1]
+        for r in st.sql(
+            "SELECT j.state,count(*) FROM jobs j JOIN episodes e ON "
+            "j.episode=e.id WHERE e.project=? GROUP BY j.state",
+            project,
+        )
+    }
+    assets = st.sql(
+        "SELECT COALESCE(sum(json_extract(a.data,'$.size')),0) FROM assets a JOIN episodes e "
+        "ON a.episode=e.id WHERE e.project=?",
+        project,
+    ).fetchone()[0]
+    return dict(
+        format="studio-workload-v1",
+        at=now(),
+        project=project,
+        jobs=jobs,
+        assetBytes=assets,
+        episodes=rows,
+        total={k: sum(r[k] for r in rows) for k in ("holds", "cues", "selected")},
+    )
 
 
 def normalized(s):

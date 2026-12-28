@@ -35,6 +35,7 @@ from .media import (
 )
 from .providers import SpatialSession
 from . import regions
+from .treatments import REPAIRS
 from .treatments import SYNTH, sample_range, sections
 
 
@@ -302,6 +303,11 @@ def encode_part(spec, part, seg, ref, clock0, source_size, target, session, matr
         def scale(m):
             return f"scale={w}:{h}:flags=lanczos+accurate_rnd:in_color_matrix={m}:out_color_matrix=bt709:out_range=tv,{pixel_aspect(clock0['aspect'], w, h)},format=yuv420p"
 
+        if mode in REPAIRS:
+            if mode == "deflicker":
+                require(n >= 5 and n <= 1200 and p["a"] == shot["first"] and p["b"] == shot["end"],
+                        "Deflicker needs one complete shot of 5 to 1200 frames, including in the sample.")
+            trim += f",trim=end_frame={n}," + REPAIRS[mode]
         chain = f"{trim},{scale(matrix)}"
         if mode == "clean":
             chain += ",unsharp=3:3:0.15:3:3:0"
@@ -476,6 +482,8 @@ def recipe_parts(spec, source, a, b, target, matrix):
             for name in (
                 "picture.py",
                 "detail.py",
+                "regions.py",
+                "treatments.py",
                 "media.py",
                 "providers.py",
                 "neural.py",
@@ -613,6 +621,7 @@ def render(spec, out, report):
                     end=p["b"],
                     index=idx,
                     method=p["use"],
+                    filterGraph=REPAIRS.get(p["use"]),
                     reused=reused,
                     **meta,
                 )

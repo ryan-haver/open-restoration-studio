@@ -167,7 +167,7 @@ export function english(e) {
     .join('');
   const practice = e.practice && e.practice.source === d.source && !cues.length;
   const flags = new Map(e.languageChecks.map((r) => [r.id, r.warnings]));
-  return `<div class="cols">
+  return `<div class="cols" id="editorLayout">
  <div class="stack">
  <section class="panel stack">
  <div class="split"><h2>English subtitles</h2>${chip(e.signatures.language ? 'Approved' : e.results.language ? 'In review' : 'Working draft', e.signatures.language ? '' : 'neutral')}</div>
@@ -180,9 +180,14 @@ export function english(e) {
  <div class="actions">${button('−1 frame', 'nudge', '-1', 'tight')}${button('+1 frame', 'nudge', 1, 'tight')}${button('Mark in', 'mark', 'in', 'tight')}${button('Mark out', 'mark', 'out', 'tight')}</div></div>
  <small id="marks"></small>
  <div class="actions"><small>Shots · original audio · subtitles · takes</small>${select('Track span', 'trackSpan', { 3000: '3 s', 12000: '12 s', 60000: '1 min', 300000: '5 min' }, 12000)}</div>
- ${monitor()}`
+ ${monitor()}
+ <details><summary>Picture edit list</summary><small>Reference picture cuts only. Relink reference.mkv at the exact episode frame rate. Inspect in your editor.</small><div class="actions">${button('EDL','cuts','edl')+button('OpenTimelineIO','cuts','otio')}</div></details>`
      : `<small>Enter milliseconds on the program clock. Render a picture for live spotting.</small>`
  }
+ ${e.results.conform.embedded ? `<details><summary>Embedded track · ${e.results.conform.embedded.count} cues</summary>
+ <p>Check plain text and timing first. Conversion may lose formatting. Loading this track replaces the current draft and marks each cue for review.</p>
+ ${link('Extracted SRT',file('conform','embedded.srt'))}
+ ${button('Load source text','useEmbedded','source')+button('Load English text','useEmbedded','en')}</details>` : ''}
  ${cues.length ? timingTools() : ''}
  <details><summary>Draft recovery</summary><small>On a private device you can keep unfinished subtitle text in this browser after closing the tab. Clear it before sharing the device.</small><div>${button(persist() ? 'Use tab only' : 'Keep on this device', 'persistCue')}</div></details>
  <div class="actions" id="recoveredCue" hidden></div><div class="actions">${practice ? button('Load practice subtitles', 'openSrt', e.practice.english, 'primary') : ''}${button('Add subtitle', 'cue', '', cues.length || practice ? '' : 'primary')}${button('Import SRT', 'pickSrt')}<input hidden id="subtitleFile" type="file" accept=".srt">
@@ -654,12 +659,12 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       if (
         prev &&
         (prev.row.id !== fromLine().id || prev.job !== state.ep.versions.conform) &&
-        !confirm('Replace the unfinished subtitle in this tab?')
+        !confirm('Replace the unfinished subtitle?')
       )
         return;
-      if (!storeCue(true)) throw Error('Tab storage unavailable. Copy the text or save the subtitle first.');
+      if (!storeCue(true)) throw Error('Browser storage unavailable. Copy the text or save the subtitle first.');
       closeDialog(true);
-      toast('Subtitle kept in this tab. It is still outside the review.');
+      toast(persist() ? 'Draft kept on this device.' : 'Subtitle kept in this tab. It is still outside the review.');
     },
     restoreCue: () => {
       const saved = unfinished();
@@ -683,7 +688,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       menu().dataset.dirty = 'yes';
     },
     discardCue: () => {
-      if (confirm('Discard the unfinished subtitle in this tab?')) clearCue();
+      if (confirm('Discard the unfinished subtitle?')) clearCue();
     },
     jump: (id) => seek(Number(id)),
     nudge: (delta) => {
@@ -719,6 +724,9 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     },
     pickSrt: () => $('#subtitleFile').click(),
     selectReview: () => $('#reviewReference').click(),
+    useEmbedded: async column => {
+      if (ask()) await rep('embeddedText',{column,replace:true});
+    },
     openSrt: async (asset) => {
       if (ask()) await rep('openSrt', { asset, replace: true });
     },

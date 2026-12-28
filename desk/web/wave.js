@@ -80,10 +80,11 @@ export function overview(e, v, seek) {
   node.addEventListener('click', (ev) => seek(fromX(ev.offsetX)));
   node.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (ev.key === 'k') v.pause();
-    if (ev.key === 'l') v.play().catch(() => v.pause());
+    const [jog,pause,play] = node.dataset.keys || 'jkl';
+    if (ev.key === pause) v.pause();
+    if (ev.key === play) v.play().catch(() => v.pause());
     let target;
-    if (ev.key === 'j') target = position - (1000 * c.fps[1]) / c.fps[0];
+    if (ev.key === jog) target = position - (1000 * c.fps[1]) / c.fps[0];
     if (['ArrowRight', 'ArrowLeft'].includes(ev.key))
       target =
         position + (ev.key === 'ArrowRight' ? 1 : -1) * (ev.shiftKey ? 1000 : (1000 * c.fps[1]) / c.fps[0]);

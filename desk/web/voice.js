@@ -272,7 +272,9 @@ function mix(e, lines, have) {
      : `<video controls src="${file('mix', 'performance.mp4')}" preload="metadata" aria-label="Picture with the current English performance"></video>
  ${facts({ Peak: r.meter.truePeakDb + ' dBTP', Integrated: r.meter.lufs + ' LUFS', Placed: r.placed, Missing: r.missing.length })}
  ${r.dialogueOnly ? '<p class="warn">No approved music and effects. This is a dialogue-only preview.</p>' : ''}
- <details><summary>Stems & placement record</summary><div class="stack small">${['dialogue.wav', ...(r.dialogueOnly ? [] : ['effects.wav', 'english-mix.wav'])].map((name) => `<div><small>${name}</small>${audio(name, file('mix', name))}</div>`).join('')}${link('Placement record', file('mix', 'mix.json'), '', true)}</div></details>
+ <details><summary>Stems & placement record</summary><div class="stack small">${['dialogue.wav', ...(r.dialogueOnly ? [] : ['effects.wav', 'english-mix.wav'])].map((name) => `<div><small>${name}</small>${audio(name, file('mix', name))}</div>`).join('')}${Object.entries(r.characterStems || {}).map(([name,path])=>link(name+' · WAV',file('mix',path),'tight')).join('')}
+ ${r.stereoCorrelation != null ? '<small>Stereo correlation · '+h(r.stereoCorrelation)+'</small>' : ''}
+ ${link('Placement record', file('mix', 'mix.json'), '', true)}</div></details>
  ${r.issues.length ? `<div class="cues">${r.issues.map((v) => (v.cue ? button((cueNames.get(v.cue) || 'Line') + ' · ' + v.reason, 'voiceLine', v.cue, 'tight') : `<p class="warn">${h(v.reason)}</p>`)).join('')}</div>` : ''}`
  }
  ${selected.length && !s ? `<div>${button(r ? 'Rebuild preview' : d.bed ? 'Mix with picture' : 'Preview dialogue', 'run', 'mix', 'primary')}</div>` : ''}
@@ -305,7 +307,11 @@ function mix(e, lines, have) {
  <div>${button('Import stem', 'uploadBed')}<input type="file" id="effectsInput" accept=".wav,.flac" hidden></div>
  ${bed.length ? `<details ${!d.bed ? 'open' : ''}><summary>Choose stem</summary>${form('bed', select('Music and effects', 'asset', options(bed), d.bed?.asset || bed[0].id) + allowed() + reviewer() + check('I confirm the rights, absence of dialogue and full program alignment.', 'checked', false, true) + submit('Use stem'))}</details>` : ''}
  </section>
- ${d.bed ? `<section class="panel stack"><h2>Balance</h2>${form('levels', `<div class="grid keep">${control('Dialogue (dB)', 'dialogueGain', d.dialogueGain, -48, 12)}${control('M&E (dB)', 'bedGain', d.bedGain, -48, 12)}</div>` + submit('Save levels', ''))}</section>` : ''}
+ ${d.bed ? `<section class="panel stack"><h2>Balance</h2>${form('levels', `<div class="grid keep">${control('Dialogue (dB)', 'dialogueGain', d.dialogueGain, -48, 12)}${control('M&E (dB)', 'bedGain', d.bedGain, -48, 12)}</div>` + '<details class="stack"><summary>Mix options</summary>'+
+ control('Reduce effects under takes (dB)', 'duck', d.bus?.duck || 0,0,18)+
+ select('Loudness check','lufs',{0:'Meter only','-16':'−16 LUFS','-23':'−23 LUFS','-24':'−24 LUFS'},d.bus?.lufs||0)+
+ check('Write separate 24-bit character stems','stems',!!d.bus?.stems)+
+ '<small>Up to 32 full-length files. Character stems include take gains. The master balance is applied separately. Targets check within 1 LU.</small></details>'+submit('Save levels', ''))}</section>` : ''}
  </div></div>`;
 }
 export function voice(e) {
@@ -489,7 +495,7 @@ export function initVoice(ctx) {
         heard: !!p.heard,
       }),
     bed: (p) => done('bed', { ...p, checked: !!p.checked }),
-    levels: (p) => done('levels', { dialogueGain: Number(p.dialogueGain), bedGain: Number(p.bedGain) }),
+    levels: (p) => done('levels', { dialogueGain: Number(p.dialogueGain), bedGain: Number(p.bedGain), bus: { stems:!!p.stems,duck:+p.duck,lufs:+p.lufs } }),
     signMix: (p) =>
       done('signMix', { ...p, heard: !!p.heard, synced: !!p.synced, job: state.ep.versions.mix }),
   });

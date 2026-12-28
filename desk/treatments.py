@@ -7,7 +7,16 @@ from .providers import SPATIAL, available
 from . import inspection
 from .regions import track
 
-BASE = ("scale", "clean", "soft")
+# Versioned with the picture engine. Never accept arbitrary FFmpeg expressions.
+REPAIRS = {
+    "deblock": "deblock=filter=weak:block=8:alpha=0.05:beta=0.025:gamma=0.025:delta=0.025",
+    "deband": "deband=1thr=0.012:2thr=0.012:3thr=0.012:range=8:blur=0",
+    "deflicker": "deflicker=size=5:mode=median",
+    "dering": "spp=quality=2:qp=2:mode=soft",
+    "grain": "noise=alls=2:allf=u:all_seed=17",
+    "dust": "removegrain=m0=1:m1=0:m2=0",
+}
+BASE = ("scale", "clean", "soft", *REPAIRS)
 SYNTH = tuple(SPATIAL)
 TREATMENTS = BASE + SYNTH + ("archive",)
 
