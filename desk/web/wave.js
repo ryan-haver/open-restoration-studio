@@ -1,12 +1,65 @@
 import { file, clock } from './ui.js';
 
-import { at } from './cue-review.js';
+import { at, containingFrame } from './cue-review.js';
+
+// Negative playback rates are unavailable in some browsers. Keep the decoder paused,
+// queue one seek at a time and catch up to the rational clock after a slow decode.
+export function bindTransport(e, node, video, seek) {
+  const c = e.results.conform.clock;
+  const cursor = () =>
+    !video.seeking && video.presented != null ? video.presented : containingFrame(e, video.currentTime);
+  const go = (frame) => seek(at(e, Math.max(0, Math.min(c.frames - 1, frame))));
+  let pending;
+  function stop() {
+    if (pending !== undefined) cancelAnimationFrame(pending);
+    pending = undefined;
+  }
+  function reverse() {
+    video.pause();
+    const beginning = performance.now(),
+      origin = cursor();
+    let last = origin;
+    function tick(now) {
+      pending = undefined;
+      if (!node.isConnected || !video.paused || video.error || document.hidden) return;
+      const elapsed = Math.max(0, now - beginning);
+      const target = Math.max(0, origin - 1 - Math.floor((elapsed * c.fps[0]) / (1000 * c.fps[1])));
+      if (!video.seeking && target < last) {
+        go(target);
+        last = target;
+      }
+      if (last > 0) pending = requestAnimationFrame(tick);
+    }
+    tick(beginning);
+  }
+  for (const name of ['blur', 'click']) node.addEventListener(name, stop);
+  for (const name of ['play', 'emptied', 'error']) video.addEventListener(name, stop);
+  node.addEventListener('keydown', (ev) => {
+    if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const [back, pause, play] = node.dataset.keys || 'jkl';
+    const key = ev.key.toLowerCase();
+    const shuttle = [back, pause, play].includes(key);
+    if (!shuttle && !['home', 'end', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) return;
+    ev.preventDefault();
+    if (shuttle && ev.repeat) return;
+    stop();
+    if (key === pause) video.pause();
+    else if (key === play) video.play().catch(() => video.pause());
+    else if (key === back) reverse();
+    else if (key === 'home') go(0);
+    else if (key === 'end') go(c.frames - 1);
+    else {
+      const direction = key === 'arrowleft' || key === 'arrowdown' ? -1 : 1;
+      go(cursor() + direction * (ev.shiftKey ? Math.round(c.fps[0] / c.fps[1]) : 1));
+    }
+  });
+}
 
 // A moving window of the reference track. The clock also works without the envelope.
 export function overview(e, v, seek) {
   const node = document.querySelector('#waveform'),
     meta = e.results.conform.waveform;
-  if (!node || !meta) return () => {};
+  if (!node) return () => {};
   const ctx = node.getContext('2d'),
     c = e.results.conform.clock,
     rows = e.draft.cues,
@@ -22,7 +75,7 @@ export function overview(e, v, seek) {
     drawId;
   const fromX = (x) => start + Math.round((span * x) / node.clientWidth);
   const repaint = () => {
-    if (!data || !node.isConnected) return;
+    if (!node.isConnected) return;
     const width = node.clientWidth;
     if (!width) return;
     const height = node.clientHeight,
@@ -58,7 +111,11 @@ export function overview(e, v, seek) {
     const h = (height - 64) / 2,
       center = 30 + h;
     ctx.fillStyle = '#91e4c8';
-    for (let px = 0; px < width; px++) {
+    if (!data) {
+      ctx.fillStyle = '#a3adbc';
+      ctx.fillText('No waveform', 4, center);
+    }
+    for (let px = 0; data && px < width; px++) {
       const first = Math.max(0, Math.floor((fromX(px) - meta.offsetMs) / meta.stepMs));
       const end = Math.min(data.length, Math.ceil((fromX(px + 1) - meta.offsetMs) / meta.stepMs));
       let val = 0;
@@ -72,45 +129,33 @@ export function overview(e, v, seek) {
     node.setAttribute('aria-valuetext', clock(position));
   };
   const update = (ms) => {
-    position = Math.max(0, Math.min(c.end, ms));
-    if (!data) return;
+    position = Math.max(c.lead, Math.min(at(e, c.frames - 1), ms));
     cancelAnimationFrame(drawId);
     drawId = requestAnimationFrame(repaint);
   };
+  bindTransport(e, node, v, seek);
   node.addEventListener('click', (ev) => seek(fromX(ev.offsetX)));
-  node.addEventListener('keydown', (ev) => {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const [jog,pause,play] = node.dataset.keys || 'jkl';
-    if (ev.key === pause) v.pause();
-    if (ev.key === play) v.play().catch(() => v.pause());
-    let target;
-    if (ev.key === jog) target = position - (1000 * c.fps[1]) / c.fps[0];
-    if (['ArrowRight', 'ArrowLeft'].includes(ev.key))
-      target =
-        position + (ev.key === 'ArrowRight' ? 1 : -1) * (ev.shiftKey ? 1000 : (1000 * c.fps[1]) / c.fps[0]);
-    if (ev.key === 'Home') target = c.lead;
-    if (ev.key === 'End') target = c.end - (1000 * c.fps[1]) / c.fps[0];
-    if (target !== undefined) {
-      ev.preventDefault();
-      seek(target);
-    }
+  node.hidden = false;
+  node.setAttribute('aria-valuemin', c.lead);
+  node.setAttribute('aria-valuemax', at(e, c.frames - 1));
+  const resize = new ResizeObserver(() => {
+    if (!node.isConnected) resize.disconnect();
+    else repaint();
   });
-  fetch(file('conform', 'envelope.bin', e))
-    .then(async (r) => {
-      if (!r.ok || !node.isConnected) return;
-      const raw = new Uint8Array(await r.arrayBuffer());
-      if (raw.length !== meta.count || !node.isConnected) return;
-      data = raw;
-      node.hidden = false;
-      const resize = new ResizeObserver(() => {
-        if (!node.isConnected) resize.disconnect();
-        else repaint();
+  resize.observe(node);
+  repaint();
+  if (meta) {
+    fetch(file('conform', 'envelope.bin', e))
+      .then(async (r) => {
+        if (!r.ok || !node.isConnected) return;
+        const raw = new Uint8Array(await r.arrayBuffer());
+        if (raw.length !== meta.count || !node.isConnected) return;
+        data = raw;
+        repaint();
+      })
+      .catch(() => {
+        // A missing audio envelope should leave the shot, caption and take tracks usable.
       });
-      resize.observe(node);
-      update(Math.round(v.currentTime * 1000));
-    })
-    .catch(() => {
-      node.hidden = true;
-    });
+  }
   return update;
 }

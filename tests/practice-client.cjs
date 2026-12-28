@@ -130,6 +130,10 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal(await p.locator('#waveform').getAttribute('data-keys'),'asd');
   await p.locator('[name=layout]').selectOption('auto');
   await sizes('comparison');
+  await p.locator('#waveform').press('a');
+  await p.waitForFunction(()=>document.querySelector('#timeline').currentTime<2.3);
+  await p.locator('#waveform').press('s');
+  await seek(2.4, '00:00:02.400');
   await p.locator('#monitor summary').click();
   await click('Mark out');
   await click('Add subtitle');
@@ -184,6 +188,10 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await p.getByText('Timing & draft exports').click();
   await click('Retime selection');
   await p.locator('[name=shift]').fill('40');
+  await p.locator('[name=list]').fill('1,3');
+  await click('Preview timing');
+  await p.getByText(/2 of 2 selected cues changed/).waitFor();
+  await p.locator('[name=list]').fill('');
   await click('Preview timing');
   await click('Apply timing');
   await p.locator('dialog').waitFor({state:'hidden'});

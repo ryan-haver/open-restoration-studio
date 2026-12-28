@@ -2,19 +2,38 @@ import { timeline, edl } from './cutlist.js';
 import { at, fc } from './cue-review.js';
 import { $, button, clock, form, h, input, openDialog, select, state, submit } from './ui.js';
 
+// Cue numbers are one-based in the UI. Merge repeated or overlapping ranges
+// without expanding every range into a copy of the episode.
+function cueSelection(p, total) {
+  const list = p.list?.trim();
+  if (list?.length > 1000) throw Error('Choose a shorter cue list.');
+  const ranges = list
+    ? list.split(',').map((entry) => {
+        const match = /^\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*$/.exec(entry);
+        if (!match) throw Error('Enter cue numbers or ranges, such as 1, 3–5, 8.');
+        return [+match[1], +(match[2] ?? match[1])];
+      })
+    : [[+p.first, +p.last]];
+  const selected = new Set();
+  let through = 0;
+  for (const [first, last] of ranges.sort(([a], [b]) => a - b)) {
+    if (![first, last].every(Number.isSafeInteger) || first < 1 || last < first || last > total)
+      throw Error('Check the first and last cue of each range.');
+    for (let i = Math.max(through, first - 1); i < last; i++) selected.add(i);
+    through = Math.max(through, last);
+  }
+  return { selected, first: ranges[0][0] - 1 };
+}
+
 export function retime(e, p) {
   const rows = e.draft.cues,
     c = e.results.conform.clock;
-  const first = +p.first - 1,
-    last = +p.last - 1,
-    shift = +p.shift,
+  const { selected, first } = cueSelection(p, rows.length);
+  const shift = +p.shift,
     speed = +p.scale,
     tolerance = +p.snap;
   if (
-    ![first, last, shift, tolerance].every(Number.isSafeInteger) ||
-    first < 0 ||
-    last < first ||
-    last >= rows.length ||
+    ![shift, tolerance].every(Number.isSafeInteger) ||
     !(speed >= 10 && speed <= 1000) ||
     tolerance < 0 ||
     tolerance > 500
@@ -41,15 +60,15 @@ export function retime(e, p) {
   let previous = c.lead;
   const changes = [];
   const cues = rows.map((row, i) => {
-    const a = i >= first && i <= last ? move(row.in) : row.in;
-    const b = i >= first && i <= last ? move(row.out) : row.out;
+    const a = selected.has(i) ? move(row.in) : row.in;
+    const b = selected.has(i) ? move(row.out) : row.out;
     if (a < previous || b <= a || b > c.end)
       throw Error(`Cue ${i + 1} overlaps, collapses or leaves the program. Adjust the timing.`);
     previous = b;
     if (a !== row.in || b !== row.out) changes.push({ n: i + 1, old: row, a, b });
     return { ...row, in: a, out: b };
   });
-  return { cues, changes };
+  return { cues, changes, count: selected.size };
 }
 
 const escape = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -111,6 +130,8 @@ export function initTiming(handlers, forms, change) {
         'timePreview',
         num('First cue', 'first', 1, 1, total) +
           num('Last cue', 'last', total, 1, total) +
+          input('Cue list instead of range (optional)', 'list', '', 'maxlength="1000" placeholder="1, 3-5, 8"') +
+          '<small>Use commas for separate cues or ranges. Scaling starts at the earliest selected cue.</small>' +
           num('Shift in milliseconds', 'shift', 0, -86400000, 86400000) +
           num('Scale from first cue (%)', 'scale', 100, 10, 1000, 0.000001) +
           select('Frame alignment', 'frames', { '': 'Keep milliseconds', yes: 'Nearest frame' }, '') +
@@ -118,17 +139,21 @@ export function initTiming(handlers, forms, change) {
           submit('Preview timing'),
       ) + '<div id="timeDelta" class="stack" role="status"></div>',
     );
-    $('[data-form=timePreview]').oninput = () => {
+    const dialog = $('[data-form=timePreview]');
+    dialog.oninput = () => {
+      const custom = Boolean(dialog.elements.list.value.trim());
+      dialog.elements.first.disabled = dialog.elements.last.disabled = custom;
       preview = null;
       $('#timeDelta').replaceChildren();
     };
   };
   forms.timePreview = (p) => {
     const e = state.ep;
-    const { cues, changes } = retime(e, p);
+    preview = null;
+    const { cues, changes, count } = retime(e, p);
     preview = { e, cues };
     $('#timeDelta').innerHTML = changes.length
-      ? `<p>${changes.length} changed. Recheck language, takes, mix and delivery.</p><div class="cues">${changes
+      ? `<p>${changes.length} of ${count} selected cues changed. Recheck language, takes, mix and delivery.</p><div class="cues">${changes
           .map(
             (x) =>
               `<p>#${x.n} ${h(x.old.en || x.old.source)}<br>${clock(x.old.in)} – ${clock(x.old.out)}<br>→ ${clock(x.a)} – ${clock(x.b)}</p>`,

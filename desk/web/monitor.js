@@ -8,7 +8,7 @@ export const monitor = () => `<details id="monitor" class="stack">
  <summary>Compare frames &amp; loop ranges</summary>
  <div class="stack screen">
  <div class="grid">${select('Workspace layout', 'layout', { auto: 'Balanced', picture: 'Larger picture', text: 'Larger script', stack: 'Stacked' }, 'auto')}
- ${input('Jog, pause and play keys', 'transport', 'jkl', 'minlength="3" maxlength="3" pattern="[A-Za-z]{3}"')}</div>
+ ${input('Reverse, pause and play keys', 'transport', 'jkl', 'minlength="3" maxlength="3" pattern="[A-Za-z]{3}"')}</div>
  <canvas id="comparison" aria-label="Linked source and treatment detail"></canvas>
  <div class="grid">
  ${select('Compare', 'comparison', { wipe: 'Wipe', mix: 'Opacity', delta: 'Difference ×4', source: 'Source', treatment: 'Treatment' }, 'wipe')}
@@ -26,7 +26,7 @@ export const monitor = () => `<details id="monitor" class="stack">
  <output id="bounds"></output>
  <div class="actions">${input('Marker label', 'marker', '', 'maxlength="60"') + button('Add marker', 'addMarker') + button('Save range', 'rangeMarker')}</div>
  <div id="markers" class="actions"></div>
- <small>Markers stay in this tab for this picture revision. Focus the tracks to jog back, pause or play. Choose three distinct letters above.</small>
+ <small>Markers stay in this tab for this picture revision. Focus the tracks for silent reverse, pause or play. Use arrows to step one frame or Shift + arrows to move about one second. Choose three distinct letters above.</small>
  </div></details>`;
 
 export function tile(control, width, height, zoom, x, y) {
@@ -125,6 +125,12 @@ export function mount(e, video, seekFrame, key) {
     }
     document.querySelector('#editorLayout').dataset.layout = layout.value;
     tracks.dataset.keys = transport.value.toLowerCase();
+    const [back, pause, play] = tracks.dataset.keys.toUpperCase();
+    tracks.setAttribute('aria-keyshortcuts', [back, pause, play].join(' '));
+    tracks.setAttribute(
+      'aria-label',
+      `Timeline. Arrows step by frame. ${back} reverses silently, ${pause} pauses, ${play} plays.`,
+    );
   }
   try {
     const prefs = JSON.parse(localStorage.getItem(workspace) || '{}');
@@ -220,7 +226,8 @@ export function mount(e, video, seekFrame, key) {
       toast('Playback unavailable.');
     });
   const restart = () => {
-    video.currentTime = at(e, first) / 1000 + 0.0001;
+    // Seek just inside the sample. Rounding to integer milliseconds can display the previous frame.
+    video.currentTime = c.lead / 1000 + (first * c.fps[1]) / c.fps[0] + 0.0001;
     play();
   };
   video.addEventListener('ended', () => {
