@@ -1,3 +1,4 @@
+import { readPatch, trackForward } from './tracking.js';
 import { checklist, complete, initInspection } from './inspection.js';
 import {
   $,
@@ -198,7 +199,7 @@ function edited() {
   dialog.querySelector('[data-form=region] button').hidden = pending;
   dialog.querySelector('#pendingBox').hidden = !pending;
   for (const node of dialog.querySelectorAll(
-    '[data-act=detect],[data-act=oneShot],[name=currentShot],[data-act=stepFrame],[data-act=joinShot],[data-act=splitShot],[data-act=unprotect],[data-form=jumpFrame] input,[data-form=jumpFrame] button',
+    '[data-act=detect],[data-act=oneShot],[name=currentShot],[data-act=stepFrame],[data-act=joinShot],[data-act=splitShot],[data-act=unprotect],[data-act=trackRegion],[data-form=jumpFrame] input,[data-form=jumpFrame] button',
   ))
     node.disabled = pending;
 }
@@ -220,6 +221,124 @@ function regionAt(r, frame) {
   const lerp = (l,r) => Math.round(l + (r-l)*(frame-a.frame)/(b.frame-a.frame));
   const x = lerp(a.x,b.x), y = lerp(a.y,b.y);
   return {x,y,w:lerp(a.x+a.w,b.x+b.w)-x,h:lerp(a.y+a.h,b.y+b.h)-y};
+}
+
+// Keep proposals out of the draft until the operator chooses a reviewed prefix.
+function trackPreview(index) {
+  const item = shot();
+  const region = item.areas[index];
+  const episode = state.ep;
+  const job = episode.versions.conform;
+  const { localSize: [width, height], suggested } = episode.results.conform;
+  const controller = new AbortController();
+  const dialog = menu();
+  openDialog(
+    'Review motion · ' + region.label,
+    `<div role="status" id="trackStatus">Finding matching detail…</div>
+     <div class="cols" id="trackPreview" hidden>
+       <div class="artboard"><img alt="Reference with proposed protection" draggable="false">
+       <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="cursor:default">
+       <rect id="rubber"/></svg></div>
+       <div class="stack">
+         <strong id="trackPosition" aria-live="polite"></strong>
+         <form id="trackFields" class="grid keep">
+           ${num('X', 'x', 0, width - 1)}${num('Y', 'y', 0, height - 1)}
+         </form>
+         <div class="actions"><button type="button" id="trackBack">Previous estimate</button>
+         <button type="button" id="trackNext">Next estimate</button></div>
+         <small>Check each frame. Corrections affect only the displayed key. Adding through this frame discards later estimates. Protection holds at the last key until the shot ends.</small>
+         <button type="button" class="primary" id="trackAdd" disabled>Add reviewed keys</button>
+       </div>
+     </div>
+     <div class="actions"><button type="button" id="trackCancel">Return without adding keys</button></div>`,
+    'wide',
+  );
+  const status = $('#trackStatus');
+  const active = () => dialog.open && status.isConnected && !controller.signal.aborted;
+  const cancel = () => controller.abort();
+  dialog.addEventListener('discard', cancel, { signal: controller.signal });
+  $('#trackCancel').onclick = () => {
+    cancel();
+    editor(pos);
+  };
+  $('#trackCancel').focus();
+  const read = (at, box) => {
+    if (!active()) throw Error('Tracking cancelled.');
+    status.textContent = 'Checking reference frame ' + at + '…';
+    return readPatch(frame(job, at), box, width, height, controller.signal);
+  };
+  trackForward(region, item, suggested, read).then(({ previous, keys, stop }) => {
+    if (!active()) return;
+    status.textContent = stop;
+    if (!keys.length) return;
+    dialog.dataset.dirty = 'yes';
+    const fields = $('#trackFields');
+    const { x, y } = fields.elements;
+    const rect = $('#rubber');
+    const add = $('#trackAdd');
+    const back = $('#trackBack');
+    const nextKey = $('#trackNext');
+    const preview = $('#trackPreview');
+    preview.hidden = false;
+    let current;
+    function move() {
+      if (!fields.checkValidity()) return;
+      const key = keys[current];
+      key.x = x.valueAsNumber;
+      key.y = y.valueAsNumber;
+      rect.setAttribute('x', key.x);
+      rect.setAttribute('y', key.y);
+    }
+    function show(i) {
+      if (current !== undefined && !fields.reportValidity()) return;
+      current = i;
+      const key = keys[i];
+      back.disabled = !i;
+      nextKey.disabled = true;
+      add.disabled = true;
+      add.textContent = 'Add through frame ' + key.frame;
+      $('#trackPosition').textContent = `Frame ${key.frame} · ${i + 1} of ${keys.length}`;
+      x.max = width - key.w;
+      y.max = height - key.h;
+      x.value = key.x;
+      y.value = key.y;
+      rect.setAttribute('width', key.w);
+      rect.setAttribute('height', key.h);
+      move();
+      const image = new Image();
+      image.alt = 'Reference frame ' + key.frame + ' with proposed protection';
+      image.draggable = false;
+      image.onload = () => {
+        if (image.isConnected) {
+          nextKey.disabled = i === keys.length - 1;
+          add.disabled = false;
+        }
+      };
+      image.onerror = () => {
+        if (image.isConnected) status.textContent = 'The preview could not load. Return to check the reference.';
+      };
+      preview.querySelector('img').replaceWith(image);
+      image.src = frame(job, key.frame);
+    }
+    fields.oninput = move;
+    back.onclick = () => show(current - 1);
+    nextKey.onclick = () => show(current + 1);
+    add.onclick = () => {
+      if (!active() || !fields.reportValidity()) return;
+      if (state.ep.id !== episode.id || state.ep.rev !== episode.rev || state.ep.versions.conform !== job) {
+        status.textContent = 'The reference changed. Reopen this episode before tracking.';
+        return;
+      }
+      move();
+      region.keys = previous.concat(keys.slice(0, current + 1));
+      cancel();
+      editor(keys[current].frame);
+    };
+    show(0);
+    x.focus();
+  }).catch(() => {
+    if (active()) status.textContent = 'Could not track this reference. Return and check the frames manually.';
+  });
 }
 
 function editor(at, initial = false, useSuggestions = false) {
@@ -248,7 +367,9 @@ function editor(at, initial = false, useSuggestions = false) {
   const tags = item.areas
     .map(
       (z, i) =>
-        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h} ${z.keys ? '· keys ' + z.keys.map(k=>k.frame).join(', ') : ''}</small>${button('Remove', 'unprotect', i, 'tight')}</div>`,
+        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h} ${z.keys ? '· keys ' + z.keys.map(k=>k.frame).join(', ') : ''}</small><div class="actions">
+          ${button('Track from ' + (z.keys?.at(-1)?.frame ?? item.first), 'trackRegion', i, 'tight')}
+          ${button('Remove', 'unprotect', i, 'tight')}</div></div>`,
     )
     .join('');
   const areas = item.areas.map(r => regionAt(r, pos))
@@ -269,7 +390,7 @@ function editor(at, initial = false, useSuggestions = false) {
  </div><div class="stack">
  ${select('Shot treatment', 'use', methods, item.use)}
  <div id="fixShot" class="stack" ${['artist', 'lab'].includes(item.use) ? '' : 'hidden'}>${select('Correction', 'replacement', { '': 'Choose a checked file', ...corrections }, item.replacement)}${input('Provenance and review', 'provenance', item.provenance || '', 'maxlength="180"')}${check('I checked this full shot and its drawing references.', 'verified', !!item.checked)}</div>
- <div><h3>Keep original detail</h3><p>Drag over a face or lettering, or enter source pixel coordinates. Add a region at the start, then move to another frame and select that region to key its next position. Check interpolated motion between keys. Split at cuts first.</p></div>
+ <div><h3>Keep original detail</h3><p>Drag over a face or lettering, or enter source pixel coordinates. Add a region at the start, then move to another frame and select that region to key its next position. Check interpolated motion between keys. Split at cuts first. Track from the last key to preview up to 15 forward steps. Review every estimate before saving.</p></div>
  ${form('region', `<div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', 'Face', 'maxlength="64" required') +
  select('Motion key target', 'targetRegion', {'new':'New region', ...Object.fromEntries(item.areas.map((a,i) => ['r'+i, 'Key ' + (i+1) + ' · ' + a.label]))}, 'new') +
  num('Outside feather (source pixels)', 'feather', 2, 24) + submit('Protect region', ''), 'id="boxForm"')}
@@ -351,6 +472,7 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
       draft.splice(idx + 1, 1);
       editor(pos);
     },
+    trackRegion: (i) => trackPreview(Number(i)),
     unprotect: (i) => {
       shot().areas.splice(Number(i), 1);
       editor(pos);

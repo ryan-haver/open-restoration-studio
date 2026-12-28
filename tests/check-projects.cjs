@@ -336,11 +336,60 @@ const run = async () => {
     await p.getByText(/Face · 23, 0/).waitFor();
     await p.locator('[name=area]').fill('Second box');
     assert(await p.locator('[data-act=unprotect]').isDisabled());
+    assert(await p.locator('[data-act=trackRegion]').isDisabled());
     await pending.getByRole('button', { name: 'Clear box' }).press('Space');
     await pending.waitFor({ state: 'hidden' });
     await p.getByText(/Face · 23, 0/).waitFor();
     assert.equal(await shotDirty(), null);
     assert(await saveShots.isDisabled());
+    // Supply a moving textured square followed by an occlusion. The actual
+    // reference and the saved protection must survive both review and discard.
+    const samples = await p.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      const view = document.querySelector('#boxmark').viewBox.baseVal;
+      canvas.width = view.width;
+      canvas.height = view.height;
+      const ctx = canvas.getContext('2d');
+      return [23, 25, 27, null].map(left => {
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (left !== null) {
+          for (let y = 0; y < 36; y++)
+            for (let x = 0; x < 36; x++) {
+              const v = 40 + ((x * 123 + y * 41 + x * y * 13) % 155);
+              ctx.fillStyle = 'rgb(' + [v, v, v].join(',') + ')';
+              ctx.fillRect(left + x, y, 1, 1);
+            }
+        }
+        return canvas.toDataURL().split(',')[1];
+      });
+    });
+    const mask = '**/v1/frames/*/*.png';
+    await p.route(mask, route => {
+      const n = Number(route.request().url().split('/').at(-1).split('.')[0]);
+      return route.fulfill({ contentType: 'image/png', body: Buffer.from(samples[n - 20] || samples[3], 'base64') });
+    });
+    await click('Track from 20');
+    await show('#trackPreview');
+    assert.match(await p.locator('#trackStatus').innerText(), /hidden at frame 23/);
+    await click('Return without adding keys');
+    assert.equal(await shotDirty(), null);
+    await click('Track from 20');
+    await click('Next estimate');
+    assert.equal(await p.locator('#trackFields [name=x]').inputValue(), '27');
+    await click('Previous estimate');
+    await p.locator('#trackFields [name=x]').fill('24');
+    await click('Add through frame 21');
+    await p.unroute(mask);
+    await p.getByText(/Face · 23, 0.*keys 20, 21$/).waitFor();
+    assert.equal(await p.locator('#boxmark rect').first().getAttribute('x'), '24');
+    assert(await saveShots.isEnabled());
+    await click('Close');
+    await click('Edit shots');
+    await p.locator('[name=currentShot]').selectOption('1');
+    await p.getByText(/Face · 23, 0.*keys 20$/).waitFor();
+    assert.equal(await shotDirty(), null);
+    events.push('tracked motion, stopped at occlusion, corrected and staged a prefix, discarded without saving');
     await click('Close');
     events.push(
       'navigation unchanged, pending box blocks save, typed and dragged areas, clear retains cuts, region survives reopen',
