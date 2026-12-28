@@ -25,6 +25,15 @@ import { retime, captions } from '../desk/web/timing.js';
   assert.match(captions(rows, 'ttml', 'source', true), />字<\/p>/);
 }
 
+import { tile, analyze } from '../desk/web/monitor.js';
+assert.deepEqual(tile(true, 1920,1440,1,0,0).treatment,[0,720,960,720]);
+assert.deepEqual(tile(false, 1920,720,2,100,0).treatment,[1440,0,480,360]);
+for (const mode of ['histogram','parade','vector','luma']) {
+  const a = analyze([0,0,0,255,255,255,255,255],2,mode);
+  assert.equal(a.low,0);
+  assert.equal(a.high,255);
+  assert.equal(a.bins.reduce((m,v) => m+v), mode === 'parade' ? 6 : 2);
+}
 const report = { rates: [], pilot: [] };
 for (const fps of [
   [25, 1],

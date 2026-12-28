@@ -114,6 +114,7 @@ def decoding(args, count, size, fmt):
 
 
 def assess(ref, clock, a, b, seg, source_size, areas):
+    from .regions import at
     """Find small, local contrast losses that a full-frame average can hide."""
     import numpy as np
 
@@ -188,7 +189,8 @@ def assess(ref, clock, a, b, seg, source_size, areas):
             )
             delta = np.abs(x - y)
             flag("frame", float(delta.mean()) / 255, i, 0, 0, w, h, "image change")
-            for j, r in enumerate(areas):
+            for j, region in enumerate(areas):
+                r = at(region, i)
                 x0, y0 = r["x"], r["y"]
                 rw, rh = r["w"], r["h"]
                 err = delta[y0 : y0 + rh, x0 : x0 + rw]

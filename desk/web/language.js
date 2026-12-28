@@ -26,6 +26,7 @@ import {
 import { bindPreview } from './cue-preview.js';
 import { at, fc, containingFrame, adjacentBoundary, feedback, normalize, reviewIndex, scopes } from './cue-review.js';
 import { initTiming, timingTools } from './timing.js';
+import { monitor, mount } from './monitor.js';
 import { overview } from './wave.js';
 
 export { at, fc };
@@ -177,7 +178,9 @@ export function english(e) {
  <canvas id="waveform" hidden role="slider" tabindex="0" aria-label="Original audio · use arrows to step by frame" aria-valuemin="0" aria-valuemax="${c.end}" aria-valuenow="${c.lead}"></canvas>
  <div class="split small"><output id="time">${clock(c.lead)}</output>
  <div class="actions">${button('−1 frame', 'nudge', '-1', 'tight')}${button('+1 frame', 'nudge', 1, 'tight')}${button('Mark in', 'mark', 'in', 'tight')}${button('Mark out', 'mark', 'out', 'tight')}</div></div>
- <small id="marks"></small>`
+ <small id="marks"></small>
+ <div class="actions"><small>Shots · original audio · subtitles · takes</small>${select('Track span', 'trackSpan', { 3000: '3 s', 12000: '12 s', 60000: '1 min', 300000: '5 min' }, 12000)}</div>
+ ${monitor()}`
      : `<small>Enter milliseconds on the program clock. Render a picture for live spotting.</small>`
  }
  ${cues.length ? timingTools() : ''}
@@ -186,7 +189,7 @@ export function english(e) {
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? button('Add speaker notes', 'selectReview') + '<input hidden id="reviewReference" type="file" accept=".json">' : ''}</div>
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? '<small>Have the matching review library? Choose its catalog.json to preview source text and speaker labels before editing.</small>' : ''}
  ${d.originDraft?.startsWith('review-') ? '<small>Speaker notes came from a review catalog. Confirm the source, labels and placement in context.</small>' : ''}
- ${files.length ? `<details><summary>Original files · ${files.length}</summary>${files.map((a) => `<div class="split"><p>${h(a.name)}</p><div class="actions">${link('Original', '/v1/original/' + a.id, 'plain tight')}${button('Use SRT', 'openSrt', a.id, 'tight')}</div></div>`).join('')}</details>` : ''}
+ ${files.length ? `<details id="originalSubs"><summary>Original files · ${files.length}</summary>${files.map((a) => `<div class="split"><p>${h(a.name)}</p><div class="actions">${link('Original', '/v1/original/' + a.id, 'plain tight')}${button('Use SRT', 'openSrt', a.id, 'tight')}</div></div>`).join('')}</details>` : ''}
  ${decision(e)}
  </section>
  ${suggestions(e)}
@@ -236,12 +239,14 @@ function player() {
   if (resume?.id === e.id) seek(resume.position);
   resume = null;
   const draw = overview(e, v, (ms) => seekFrame(e, fc(e, ms)));
+  const compare = mount(e, v, seekFrame, keyFor(e) + '.marks.' + e.versions.render);
   let selected = -1;
   function update(f) {
     if (!v.isConnected) return;
     v.presented = f;
     const ms = at(e, f);
     draw(ms);
+    compare(f);
     $('#time').textContent = clock(ms) + ' · ' + (f + 1) + ' / ' + c.frames;
     let a = 0,
       b = rows.length;
@@ -850,7 +855,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       wrap(async () => {
         await upload(ev.target.files[0], 'english');
         if ($('#subtitleFile')) {
-          $('#subtitleFile').closest('section').querySelector('details').open = true;
+          $('#originalSubs').open = true;
           toast('File saved. Select Use SRT to open it as a draft.');
         }
       });

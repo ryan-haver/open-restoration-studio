@@ -210,6 +210,16 @@ function proposeBox() {
     edited();
   }
 }
+function regionAt(r, frame) {
+  if (!r.keys?.length) return r;
+  const next = r.keys.findIndex(k => k.frame >= frame);
+  if (next <= 0) return r.keys.at(next);
+  const a = r.keys[next-1], b = r.keys[next];
+  const lerp = (l,r) => Math.round(l + (r-l)*(frame-a.frame)/(b.frame-a.frame));
+  const x = lerp(a.x,b.x), y = lerp(a.y,b.y);
+  return {x,y,w:lerp(a.x+a.w,b.x+b.w)-x,h:lerp(a.y+a.h,b.y+b.h)-y};
+}
+
 function editor(at, initial = false, useSuggestions = false) {
   const e = state.ep,
     c = e.results.conform,
@@ -236,10 +246,10 @@ function editor(at, initial = false, useSuggestions = false) {
   const tags = item.areas
     .map(
       (z, i) =>
-        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h}</small>${button('Remove', 'unprotect', i, 'tight')}</div>`,
+        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h} ${z.keys ? '· keys ' + z.keys.map(k=>k.frame).join(', ') : ''}</small>${button('Remove', 'unprotect', i, 'tight')}</div>`,
     )
     .join('');
-  const areas = item.areas
+  const areas = item.areas.map(r => regionAt(r, pos))
     .map((z) => `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}"/>`)
     .join('');
   const summary = Object.fromEntries(
@@ -257,8 +267,10 @@ function editor(at, initial = false, useSuggestions = false) {
  </div><div class="stack">
  ${select('Shot treatment', 'use', methods, item.use)}
  <div id="fixShot" class="stack" ${['artist', 'lab'].includes(item.use) ? '' : 'hidden'}>${select('Correction', 'replacement', { '': 'Choose a checked file', ...corrections }, item.replacement)}${input('Provenance and review', 'provenance', item.provenance || '', 'maxlength="180"')}${check('I checked this full shot and its drawing references.', 'verified', !!item.checked)}</div>
- <div><h3>Keep original detail</h3><p>Drag over a face or lettering, or enter source pixel coordinates. Protect the entire motion path for this shot.</p></div>
- ${form('region', `<div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', 'Face', 'maxlength="64" required') + submit('Protect region', ''), 'id="boxForm"')}
+ <div><h3>Keep original detail</h3><p>Drag over a face or lettering, or enter source pixel coordinates. Add a region at the start, then move to another frame and select that region to key its next position. Check interpolated motion between keys. Split at cuts first.</p></div>
+ ${form('region', `<div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', 'Face', 'maxlength="64" required') +
+ select('Motion key target', 'targetRegion', {'new':'New region', ...Object.fromEntries(item.areas.map((a,i) => ['r'+i, 'Key ' + (i+1) + ' · ' + a.label]))}, 'new') +
+ num('Outside feather (source pixels)', 'feather', 2, 24) + submit('Protect region', ''), 'id="boxForm"')}
  ${tags}
  </div></div><div class="dialog-foot">
  <div class="actions" id="pendingBox" hidden><small role="status">Finish the box before leaving this shot.</small>
@@ -316,9 +328,11 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
     clearBox: () => editor(pos),
     splitShot: () => {
       const s = shot();
+      if (s.areas.some(r => r.keys?.length > 1)) throw Error('Remove motion tracks before splitting this shot.');
       if (pos <= s.first) throw Error('Choose a frame inside this shot.');
       if (['lab', 'artist'].includes(s.use)) throw Error('Remove the correction before splitting its range.');
       if (draft.length >= 2000) throw Error('A cut list can hold at most 2,000 shots.');
+      for (const region of s.areas) delete region.keys;
       draft.splice(idx + 1, 0, { ...structuredClone(s), first: pos });
       s.end = pos;
       editor(pos);
@@ -330,6 +344,7 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
         return;
       if (['lab', 'artist'].includes(shot().use))
         throw Error('Remove the correction before changing its range.');
+      if (shot().areas.some(r => r.keys?.length > 1)) throw Error('Remove motion tracks before extending the shot.');
       shot().end = draft[idx + 1].end;
       draft.splice(idx + 1, 1);
       editor(pos);
@@ -383,9 +398,21 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
     region: (p) => {
       const r = { label: p.area, x: Number(p.x), y: Number(p.y), w: Number(p.w), h: Number(p.h) };
       const [w, h] = state.ep.results.conform.localSize;
-      if (r.x + r.w > w || r.y + r.h > h || shot().areas.length >= 16)
-        throw Error('Use up to 16 regions inside this source frame.');
-      shot().areas.push(r);
+      if (r.x + r.w > w || r.y + r.h > h) throw Error('Keep the region inside this frame.');
+      const item = shot();
+      if (p.targetRegion === 'new') {
+        if (item.areas.length >= 16) throw Error('Use up to 16 regions in each shot.');
+        item.areas.push({...r, feather: +p.feather, keys: [{frame:pos,x:r.x,y:r.y,w:r.w,h:r.h}]});
+      } else {
+        const region = item.areas[Number(p.targetRegion.slice(1))];
+        const first = {frame:item.first,x:region.x,y:region.y,w:region.w,h:region.h};
+        const keys = (region.keys || [first]).filter(k => k.frame !== pos);
+        if (keys.length >= 16) throw Error('Use up to 16 motion keys per region.');
+        keys.push({frame:pos,x:r.x,y:r.y,w:r.w,h:r.h});
+        region.keys = keys.sort((a,b) => a.frame-b.frame);
+        const { x,y,w:width,h:height } = region.keys[0];
+        Object.assign(region,{x,y,w:width,h:height,feather:+p.feather});
+      }
       editor(pos);
     },
   });

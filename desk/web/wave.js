@@ -1,13 +1,20 @@
 import { file, clock } from './ui.js';
 
-// A moving 12 s window of the reference track. The clock also works without the envelope.
+import { at } from './cue-review.js';
+
+// A moving window of the reference track. The clock also works without the envelope.
 export function overview(e, v, seek) {
   const node = document.querySelector('#waveform'),
     meta = e.results.conform.waveform;
   if (!node || !meta) return () => {};
   const ctx = node.getContext('2d'),
     c = e.results.conform.clock,
-    rows = e.draft.cues;
+    rows = e.draft.cues,
+    shots = (e.draft.ranges.length ? e.draft.ranges : [{first:0, end:c.frames}])
+      .map(r => [at(e,r.first), at(e,r.end)]),
+    choices = Object.values(e.draft.selected);
+  const zoom = document.querySelector('[name=trackSpan]');
+  zoom.onchange = () => { span = Math.min(c.end, +zoom.value); repaint(); };
   let data,
     position = c.lead,
     start = 0,
@@ -28,11 +35,17 @@ export function overview(e, v, seek) {
     ctx.clearRect(0, 0, width, height);
     start = Math.max(0, Math.min(c.end - span, position - span / 2));
     const x = (t) => Math.round(((t - start) * width) / span);
+    const band = (a,b,y,color) => {
+      if (b <= start || a >= start+span) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(x(a),y,Math.max(1,x(b)-x(a)-1),12);
+    };
+    for (const [a,b] of shots) band(a,b,16,'#658bbe');
+    for (const take of choices) band(take.start/48,(take.start+take.samples)/48,height-14,'#ff9f83');
     for (const row of rows) {
       if (row.out <= start) continue;
       if (row.in >= start + span) break;
-      ctx.fillStyle = position >= row.in && position < row.out ? '#1a5147' : '#23343f';
-      ctx.fillRect(x(row.in), 15, Math.max(1, x(row.out) - x(row.in) - 1), height - 15);
+      band(row.in,row.out,height-30,position >= row.in && position < row.out ? '#fff0a3' : '#b4884f');
     }
     ctx.font = '10px system-ui';
     const step = width > 400 ? 2000 : 4000;
@@ -42,8 +55,8 @@ export function overview(e, v, seek) {
       ctx.fillStyle = '#50616b';
       ctx.fillRect(x(tick), 14, 1, height - 14);
     }
-    const h = (height - 16) / 2,
-      center = 15 + h;
+    const h = (height - 64) / 2,
+      center = 30 + h;
     ctx.fillStyle = '#91e4c8';
     for (let px = 0; px < width; px++) {
       const first = Math.max(0, Math.floor((fromX(px) - meta.offsetMs) / meta.stepMs));
@@ -66,7 +79,11 @@ export function overview(e, v, seek) {
   };
   node.addEventListener('click', (ev) => seek(fromX(ev.offsetX)));
   node.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.key === 'k') v.pause();
+    if (ev.key === 'l') v.play().catch(() => v.pause());
     let target;
+    if (ev.key === 'j') target = position - (1000 * c.fps[1]) / c.fps[0];
     if (['ArrowRight', 'ArrowLeft'].includes(ev.key))
       target =
         position + (ev.key === 'ArrowRight' ? 1 : -1) * (ev.shiftKey ? 1000 : (1000 * c.fps[1]) / c.fps[0]);

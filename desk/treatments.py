@@ -5,6 +5,7 @@ from fractions import Fraction as F
 from .core import fingerprint, ident, now, number, one, require, text
 from .providers import SPATIAL, available
 from . import inspection
+from .regions import track
 
 BASE = ("scale", "clean", "soft")
 SYNTH = tuple(SPATIAL)
@@ -45,19 +46,6 @@ def requirements(d, configs):
     return ids
 
 
-def rectangle(r, w, h):
-    require(type(r) is dict, "Select a source rectangle.")
-    x = number(r.get("x"), 0, w - 1)
-    y = number(r.get("y"), 0, h - 1)
-    return dict(
-        x=x,
-        y=y,
-        w=number(r.get("w"), 1, w - x),
-        h=number(r.get("h"), 1, h - y),
-        label=text(r.get("label", "Protected detail"), 64),
-    )
-
-
 def review_shots(ep, results, p, st):
     d = ep["draft"]
     source = results["conform"]
@@ -83,8 +71,10 @@ def review_shots(ep, results, p, st):
             "Protect up to sixteen regions per shot.",
         )
         item = dict(
-            first=a, end=b, use=use, areas=[rectangle(area, w, h) for area in regions]
+            first=a, end=b, use=use, areas=[track(area, w, h, a, b) for area in regions]
         )
+        require(sum(len(z.get("keys", [])) for z in item["areas"]) <= 48,
+                "Use up to 48 motion keys across one shot.")
         if use in ("artist", "lab"):
             require(
                 use != "lab" or d["mode"] != "manual",

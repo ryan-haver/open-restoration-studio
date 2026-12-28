@@ -34,6 +34,7 @@ from .media import (
     result_file,
 )
 from .providers import SpatialSession
+from . import regions
 from .treatments import SYNTH, sample_range, sections
 
 
@@ -191,36 +192,34 @@ def encode_neural(
     try:
         args, trim = seek(ref, clock0, part["a"])
         args += ["-vf", f"{trim},scale=iw:ih:in_color_matrix={matrix},format=rgb24"]
-        mask = None
-        if shot["areas"]:
-            # Feather outwards only. Protected pixels use the original resize.
+        def protected(frame):
+            if not shot["areas"]:
+                return None
+            from PIL import ImageChops
             mask = Image.new("L", target, 0)
-            draw = ImageDraw.Draw(mask)
-            rects = []
-            for r in shot["areas"]:
+            for region in shot["areas"]:
+                r = regions.at(region, frame)
                 box = (
-                    math.floor(w * r["x"] / sw),
-                    math.floor(h * r["y"] / sh),
+                    math.floor(w * r["x"] / sw), math.floor(h * r["y"] / sh),
                     math.ceil(w * (r["x"] + r["w"]) / sw) - 1,
                     math.ceil(h * (r["y"] + r["h"]) / sh) - 1,
                 )
-                rects.append(box)
-                margin = math.ceil(2 * w / sw)
-                draw.rectangle(
-                    [
-                        box[0] - margin,
-                        box[1] - margin,
-                        box[2] + margin,
-                        box[3] + margin,
-                    ],
-                    fill=255,
-                )
-            mask = mask.filter(ImageFilter.GaussianBlur(max(1, w / sw)))
-            draw = ImageDraw.Draw(mask)
-            for box in rects:
-                draw.rectangle(box, fill=255)
+                layer = Image.new("L", target, 0)
+                margin = math.ceil(region.get("feather", 2) * w / sw)
+                if margin:
+                    ImageDraw.Draw(layer).rectangle(
+                        [box[0]-margin, box[1]-margin, box[2]+margin, box[3]+margin], fill=255
+                    )
+                    layer = layer.filter(ImageFilter.GaussianBlur(max(1, margin/2)))
+                ImageDraw.Draw(layer).rectangle(box, fill=255)
+                mask = ImageChops.lighter(mask, layer)
+            return mask
+        moving = any(r.get("keys") for r in shot["areas"])
+        mask = None if moving else protected(part["a"])
         with decoding(args, part["b"] - part["a"], sw * sh * 3, "rgb24") as frames:
-            for raw in frames:
+            for index, raw in enumerate(frames, part["a"]):
+                if moving:
+                    mask = protected(index)
                 original = Image.frombytes("RGB", source_size, raw).resize(
                     (w, h), Image.Resampling.LANCZOS
                 )
@@ -253,7 +252,6 @@ def encode_part(spec, part, seg, ref, clock0, source_size, target, session, matr
     shot = p["shot"]
     mode = p["use"]
     w, h = target
-    sw, sh = source_size
     n = p["b"] - p["a"]
     d = spec["episode"]["draft"]
     fps = rate(clock0["fps"])
@@ -312,19 +310,13 @@ def encode_part(spec, part, seg, ref, clock0, source_size, target, session, matr
         if mode != "scale" and shot["areas"]:
             extra, t = seek(ref, clock0, p["a"])
             args += extra
-            pairs = []
-            for r in shot["areas"]:
-                x1 = int(w * r["x"] / sw)
-                x2 = math.ceil(w * (r["x"] + r["w"]) / sw)
-                y1 = int(h * r["y"] / sh)
-                y2 = math.ceil(h * (r["y"] + r["h"]) / sh)
-                pairs.append(f"between(X,{x1},{x2 - 1})*between(Y,{y1},{y2 - 1})")
+            alpha = regions.expression(shot["areas"], p["a"], source_size, target)
             # Evaluate the protection mask in full-size planes, including chroma.
             # Both inputs were verified by frame. Frame-sync must never pick
             # the previous frame's region because one source rounds 41.708 ms to 42.
             num, den = clock0["fps"]
             sync = f"settb=1/{num},setpts=N*{den}"
-            blend = f"[0:v:0]{chain},format=yuv444p,{sync}[changed];[1:v:0]{t},{scale(original)},format=yuv444p,{sync}[base];[changed][base]blend=all_expr='if({'+'.join(pairs)},B,A)':shortest=1,format=yuv420p[out]"
+            blend = f"[0:v:0]{chain},format=yuv444p,{sync}[changed];[1:v:0]{t},{scale(original)},format=yuv444p,{sync}[base];[changed][base]blend=all_expr='{alpha}':shortest=1,format=yuv420p[out]"
             filters = ["-filter_complex", blend, "-map", "[out]"]
         else:
             filters = ["-map", "0:v:0", "-vf", chain]

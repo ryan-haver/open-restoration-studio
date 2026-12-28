@@ -94,6 +94,15 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
       document.querySelector('#time').textContent.includes(time), label);
   };
   await seek(2.4, '00:00:02.400');
+  await p.locator('#monitor summary').click();
+  await p.locator('[name=comparison]').selectOption('delta');
+  await p.locator('[name=scopeType]').selectOption('parade');
+  await p.getByText(/Visible luma range/).waitFor();
+  await p.locator('[name=marker]').fill('motion');
+  await click('Add marker');
+  await click('Remove motion');
+  await sizes('comparison');
+  await p.locator('#monitor summary').click();
   await click('Mark out');
   await click('Add subtitle');
   assert.equal(await p.locator('dialog [name=start]').inputValue(), '400');
