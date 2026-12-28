@@ -23,6 +23,7 @@ import {
   toast,
 } from './ui.js';
 
+import { cutTools, initCutMap } from './cut-map.js';
 import { compareDraft, resolveDraft } from './draft-compare.js';
 import { cueGuide, initContinuity } from './continuity.js';
 import { bindPreview } from './cue-preview.js';
@@ -194,7 +195,7 @@ export function english(e) {
  ${cues.length ? timingTools() : ''}
  ${e.signatures.language ? '' : trackTools(e)}
  <details><summary>Draft recovery</summary><small>On a private device you can keep unfinished subtitle text in this browser after closing the tab. Clear it before sharing the device.</small><div>${button(persist() ? 'Use tab only' : 'Keep on this device', 'persistCue')}</div></details>
- <div class="actions" id="recoveredCue" hidden></div><div class="actions">${practice ? button('Load practice subtitles', 'openSrt', e.practice.english, 'primary') : ''}${button('Add subtitle', 'cue', '', cues.length || practice ? '' : 'primary')}${button('Import SRT', 'pickSrt')}<input hidden id="subtitleFile" type="file" accept=".srt">
+ <div class="actions" id="recoveredCue" hidden></div><div class="actions">${practice ? button('Load practice subtitles', 'openSrt', e.practice.english, 'primary') : ''}${button('Add subtitle', 'cue', '', cues.length || practice ? '' : 'primary')}${button('Import SRT', 'pickSrt')}${cutTools(e)}<input hidden id="subtitleFile" type="file" accept=".srt">
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? button('Add speaker notes', 'selectReview') + '<input hidden id="reviewReference" type="file" accept=".json">' : ''}</div>
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? '<small>Have the matching review library? Choose its catalog.json to preview source text and speaker labels before editing.</small>' : ''}
  ${d.originDraft?.startsWith('review-') ? '<small>Speaker notes came from a review catalog. Confirm the source, labels and placement in context.</small>' : ''}
@@ -659,6 +660,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
   const change = (rows, alignment) => rep('cues', { alignment, cues: rows.sort((a, b) => a.in - b.in) });
   initTiming(handlers, forms, change, rep);
   initTracks(handlers, forms, change);
+  initCutMap(handlers, forms, rep);
   initContinuity(handlers, (item) => {
     closeDialog(true);
     seek(item.start);

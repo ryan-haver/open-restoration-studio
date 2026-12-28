@@ -22,6 +22,10 @@ assert.deepEqual(changesSince(priorCut,revised).map(x=>[x.kind,x.state,x.restore
   ['shot','Added',false],['shot','Added',false],['take','Removed',true],['take','Added',false],
 ]);
 assert.deepEqual(changesSince(priorCut,structuredClone(priorCut)),[]);
+import { parseMap } from '../desk/web/cut-map.js';
+assert.deepEqual(parseMap(' 0, 50, 2\r\n51,100,65'), [[0,50,2],[51,100,65]]);
+assert.equal(parseMap(''),null);
+assert.throws(()=>parseMap('1,2,3.1'));
 import { retime } from '../desk/web/timing.js';
 
 function fixture(fps = [25, 1]) {

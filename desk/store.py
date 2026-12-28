@@ -9,6 +9,7 @@ from . import conversions
 
 from . import (
     treatments,
+    reconform,
     cadence,
     language,
     dialogue,
@@ -514,7 +515,9 @@ class Store:
         with self.db:
             ep = self.get(key, rev)
             results = self.results(ep)
-            if action == "restoreItem":
+            if action == "applyMap":
+                reconform.apply(self, ep, p)
+            elif action == "restoreItem":
                 require(p.get("checked") is True and not self.sql(
                     "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')", key
                 ).fetchone(), "Confirm the change and wait for episode jobs.")

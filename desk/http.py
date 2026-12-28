@@ -382,6 +382,9 @@ def board(root, inbox, hosts, stop=None, config=None):
         require(type(rev) is int, "Load the latest episode first.")
         ep = store.get(key, rev)
         studio_access.action(store, key, action, p)
+        if action == "previewMap":
+            from .reconform import preview
+            return web.json_response(preview(store, ep, p))
         if action == "comparePoint":
             from .editorial import compare
             return web.json_response(compare(store, ep, p.get("seq")))
