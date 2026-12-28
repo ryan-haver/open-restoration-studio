@@ -590,13 +590,8 @@ class Store:
                     "Select a completed version from this episode.",
                 )
                 prior = normalize(json.loads(job["inputs"]))
-                ep.pop("routing", None)
-                ep.update(
-                    draft=prior["draft"],
-                    versions=prior["versions"],
-                    signatures=prior["signatures"],
-                    inspections=prior.get("inspections", {}),
-                )
+                prior.setdefault("inspections", {})
+                editorial.restore(self, ep, prior)
                 self.invalidate(ep, job["kind"])
                 if job["kind"] != "master" or json.loads(job["result"]).get(
                     "masterSha256"

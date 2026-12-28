@@ -413,7 +413,7 @@ const handlers = {
     ),
   history,
   fork: async (id) => {
-    if (confirm('Start a revision using these saved settings and results?')) {
+    if (confirm('Start a revision using these saved settings and results? Recheck changed stages and cast. Release approval will be cleared.')) {
       await save('fork', { id });
       closeDialog(true);
       await go(next(state.ep, ''));

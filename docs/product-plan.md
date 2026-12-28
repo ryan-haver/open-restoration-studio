@@ -1,5 +1,7 @@
 # Restoration Studio product plan
 
+[Installed tools, usage and remaining qualification](professional-tools.md)
+
 Baseline aebcbc2074bf · December 2026 · [Current qualification](qualification.md)
 
 This plan defines the intended scope. Inclusion here does not mean a feature is installed or has passed. Track the tested commit, operating system, fixtures, failing cases and exclusions in each release report. Count a workflow complete only when its users can perform it from the app, recover from interruption and verify the result outside the originating editor.

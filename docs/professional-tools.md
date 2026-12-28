@@ -1,0 +1,55 @@
+# Professional editing tools
+
+[Product plan](product-plan.md) · [Operating guide](operations.md) · [Qualification](qualification.md)
+
+These additions are for supervised testing. Use a disposable copy of a workspace first. Take a verified backup before the first launch. Startup adds edit_states and notebooks tables. Keep the backup for rollback to the prior build. A rollback restores the previous database and editions together into a separate location. Do not reuse a database that has since received changes with an older server.
+
+## Edit and recover
+
+Open **History** to name a checkpoint before a change. Up to 20 named points survive restart. Remove only a checkpoint you no longer need. Undo and redo keep up to 30 saved draft changes per episode. Use Ctrl or Command with Z outside form controls. Use Shift with Z or Ctrl with Y to redo. Changing the draft after undo starts a branch. Wait for processing to finish before restoring.
+
+Restoration creates a revision. A release needs new approval. Recheck affected stages, cast, take choices and effects permissions. Media are referenced in their existing editions. A checkpoint is not a backup. The QC notebook and shared terminology remain current across restores. A stale revision should be reloaded before attempting a save.
+
+In **English → Draft recovery**, enable device storage only on a private workstation. The default recovery uses tab storage. Device storage persists unencrypted subtitle text in the browser profile. Use one editing tab per operator and episode. Check the timing before saving any recovered draft, especially after a change of cut. Discard the draft and return to tab storage before leaving a shared machine.
+
+## Picture and subtitle desk
+
+1. In **Edit shots**, set cuts first. Name a protection region at the first visible frame, drag or type the coordinates and save the box. Move to a new frame, select the existing region as the motion key target and draw its new position. Save each key. Review intervening frames. The region holds at the endpoints. Tracks use linear interpolation of rectangle edges. Manually key direction changes. Use separate shots for occlusions. There is no automated tracking. Up to 16 keys per region and 48 per shot are accepted. Feathering operates outside the box. Conventional renders use a linear edge and neural renders use a blur.
+2. In **English**, focus the waveform. Use Home, End, arrow keys or J for a backward frame, K to pause and L to play. Change the track span to see shots, original audio, subtitles and chosen performances. **Compare frames & loop ranges** has synchronized crops of the browser review tiles. The range end includes the selected frame. Browser loops are rehearsal aids. Use frame stepping for exact boundaries. Markers stay with the current picture in this tab.
+3. Wipe, opacity and amplified difference compare the source to treatment. Histogram, luma waveform, RGB parade and vectorscope sample the visible treatment crop. These are display RGB diagnostics. Compression, scaling, device color management and chroma resampling can introduce differences. Confirm defects with full resolution inspection and use calibrated instruments for final levels.
+4. **Series bible** stores names, aliases, pronunciation, language, relationships, usage and cultural notes. Exact substring matches flag possible inconsistencies. **Find approved translations** in the subtitle editor compares normalized source text in up to 50 approved matches from other episodes in this project and source language. Query again after an approval changes. Check meaning in context and enter your own wording.
+5. **Timing & draft exports** retimes a contiguous selection. Scale around its first in point, shift once, optionally quantize to frames and snap to saved shot boundaries or program edges within tolerance. Review the delta before applying. Out-of-range and overlapping cues are refused. Review downstream approvals. Source or English WebVTT and TTML drafts require wording for every selected cue. A signs-only draft is not a verified forced-narrative track.
+6. **QC** records a frame on the active reference, department, owner, deadline and comparison or repair details. Filter by owner, track or status. An open hold withdraws release approval and blocks approval even after an undo. Submit the repair for recheck, inspect it and post evidence when closing. Changing cuts keeps findings attached to their original reference. The QC and bible JSON downloads contain private project information. They stay separate from delivery.
+
+## Voice
+
+Open **Actor rehearsal** in a session. Choose lead, tail, repetition and optional three rehearsal beeps. Beeps require three seconds of available picture. Use headphones. Stop rehearsal before recording. The recording path uses muted picture and a visual streamer. Automatic tail stop is optional and uses a browser timer. Trim and audition takes on the sample clock. Check hardware latency and room bleed on each physical device. A fake microphone pass does not certify production hardware.
+
+## Local conversion
+
+Keep the detached manifest SHA-256 shown in Delivery. Verify the downloaded ZIP and extract the package into a separate directory. With the checkout as working directory, run the command copied from **Verify the ZIP offline**, adjusting the two directory names. Use a new destination under an existing managed output directory. Run `python -B -m tools.export_profile --help` for usage.
+
+| Profile | Picture | Audio |
+|---|---|---|
+| preservation | FFV1 MKV | 24-bit PCM |
+| screening | H.264 MP4 | ALAC, check player support |
+| editing | ProRes 422 HQ MOV | 24-bit PCM |
+| dnxhr | DNxHR HQ MOV | 24-bit PCM |
+| mxf | DNxHR HQ MXF | 48 kHz mono or stereo PCM |
+| frames | Zero-based RGB PNG files | Separate BWF tracks |
+
+Every profile includes 24-bit broadcast WAV files, any verified SRT and ASS sidecars and a conversion receipt. Keep them together. PNG sequence timing and aspect come from the receipt. Unsupported codecs, geometry, missing tracks and timing or hash mismatches stop publication. Disk admission uses a conservative uncompressed estimate. A conversion is a new derivative. Confirm the source approval is still current and review in an independent target application before using or releasing it. No delivery service is contacted.
+
+## Qualification still required
+
+| Plan | Remaining work |
+|---|---|
+| E1–E6 | Selective cue, shot and take restore, side-by-side revision diff, multi-tab draft conflicts, all-form recovery, remappable transport, named ranges, persistent layouts, dual display, project templates, archive, relinking, reconform and clean-machine trials. |
+| R1–R5 | Polygon and automated tracking, uncertainty display, defect repair and grain tools, shot matching, grading, calibrated scopes, model-driven redraw and sustained GPU tests. |
+| Q1–Q2 | Integrate automated detectors with findings, measure false positives and missed defects, verify challenging dialogue, faces and crowd motion on approved source material. |
+| L1–L3 | Editorial review across dialects, bitmap OCR, embedded text import, speech alignment, parallel language tracks, placement, style profiles and full SDH workflows. |
+| A1–A4 | Real booth loopback, sample-accurate punches, take comping, auditions and ratings, reusable voice profiles with consent lifecycle, separation, ambience and multichannel engineering. |
+| D1–D3 | In-app conversion queue, target-specific compatibility and external interchange tests, IMSC, SCC, STL, NLE/DAW timelines, AAF and IMF package authoring and independent validation. |
+| C1–C3 | Team inbox, mentions, annotations, conflict resolution, project-specific permissions, reporting, webhooks, scheduled recovery and distributed workers with deployment drills. |
+
+Use the acceptance table in the plan for release decisions. These workflows are incomplete until those checks are recorded.

@@ -68,7 +68,9 @@ export function delivery(e) {
       <small>Approved MKV${eng ? ', SRT, ASS' : ''} and a checksum manifest. Excludes notes, source files and recordings outside the mix.</small>
       <details><summary>Verify the ZIP offline</summary>
       <p>Keep this manifest SHA-256 separate from the ZIP. Compare it using the local verification tool.</p>
-      <code id="packageDigest">${h(e.packageDigest)}</code></details>
+      <code id="packageDigest">${h(e.packageDigest)}</code>
+      <p>Local conversions use the extracted bundle and this digest. Choose preservation, screening, editing, dnxhr, mxf or frames. Captions stay separate. Recheck new outputs.</p>
+      <code>python -B -m tools.export_profile extracted screening screening-copy --manifest-sha256 ${h(e.packageDigest)}</code></details>
     </div>` : '';
   const files = r
     ? `<div class="actions">${link(s ? 'Save approved MKV' : 'Download review copy', file('master', 'master.mkv'), bundle ? '' : 'primary')}

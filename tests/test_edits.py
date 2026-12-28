@@ -13,7 +13,9 @@ class Edits(unittest.TestCase):
         self.root = Path(tmp.name)
         self.st = Store(self.root)
         self.addCleanup(lambda: self.st.close())
-        self.project = self.st.project(dict(name="Film", language="English", mode="manual"))["id"]
+        self.project = self.st.project(
+            dict(name="Film", language="English", mode="manual")
+        )["id"]
         self.key = self.st.episode(self.project, dict(name="Pilot"))["id"]
 
     def edit(self, action, **p):
@@ -37,7 +39,9 @@ class Edits(unittest.TestCase):
         with self.assertRaises(Problem):
             self.edit("undoEdit", seq=undo, checked=True)
         redo = self.history()["redo"]["seq"]
-        self.assertEqual(self.edit("redoEdit", seq=redo, checked=True)["draft"]["goal"], "english")
+        self.assertEqual(
+            self.edit("redoEdit", seq=redo, checked=True)["draft"]["goal"], "english"
+        )
         self.edit("undoEdit", seq=self.history()["undo"]["seq"], checked=True)
         self.edit("delivery", goal="dub")
         self.assertIsNone(self.history()["redo"])
@@ -45,21 +49,28 @@ class Edits(unittest.TestCase):
         other = self.st.episode(self.project, dict(name="other"))
         with self.assertRaises(Problem):
             self.st.change(other["id"], 1, "restorePoint", dict(seq=seq, checked=True))
-        self.assertEqual(self.edit("restorePoint", seq=seq, checked=True)["draft"]["goal"], "picture")
+        self.assertEqual(
+            self.edit("restorePoint", seq=seq, checked=True)["draft"]["goal"], "picture"
+        )
         self.edit("deletePoint", seq=seq, checked=True)
         self.assertFalse(self.history()["points"])
 
     def test_terminology_and_memory(self):
         from desk import notes, language
+
         self.edit("saveTerm", bookRev=0, source="甲", english="A", aliases="Ah")
         with self.assertRaises(Conflict):
             self.edit("saveTerm", bookRev=0, source="乙", english="B")
         other = self.st.episode(self.project, dict(name="Two"))
-        self.assertEqual(self.st.view(other["id"])["bible"]["entries"][0]["aliases"], "Ah")
+        self.assertEqual(
+            self.st.view(other["id"])["bible"]["entries"][0]["aliases"], "Ah"
+        )
         ep = self.st.get(self.key)
-        ep["draft"]["cues"] = [{"id":"x","in":100,"source":"甲", "en":"A", "speaker":"B"}]
+        ep["draft"]["cues"] = [
+            {"id": "x", "in": 100, "source": "甲", "en": "A", "speaker": "B"}
+        ]
         ep["versions"]["language"] = "fixture"
-        ep["signatures"]["language"] = {"digest":language.signed_basis(ep)}
+        ep["signatures"]["language"] = {"digest": language.signed_basis(ep)}
         with self.st.db:
             self.st.update(ep, "fixture", {})
         self.assertEqual(notes.memory(self.st, other, "甲")[0]["english"], "A")
@@ -71,16 +82,29 @@ class Edits(unittest.TestCase):
     def test_hold_survives_restore(self):
         from desk import notes
         from desk.core import code, encode
+
         self.edit("savePoint", label="before")
         point = self.history()["points"][0]["seq"]
         with self.st.db:
             ep = self.st.get(self.key)
             jid = code()
             ep["versions"]["conform"] = jid
-            self.st.sql("INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) "
-                        "VALUES(?,?,1,'conform','done','','','',?)", jid,self.key,encode({"clock":{"frames":50}}))
+            self.st.sql(
+                "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) "
+                "VALUES(?,?,1,'conform','done','','','',?)",
+                jid,
+                self.key,
+                encode({"clock": {"frames": 50}}),
+            )
             self.st.update(ep, "fixture", {})
-        self.edit("fileIssue", frame=12, severity="block", track="voice", bookRev=0, note="Clipped")
+        self.edit(
+            "fileIssue",
+            frame=12,
+            severity="block",
+            track="voice",
+            bookRev=0,
+            note="Clipped",
+        )
         issues = notes.book(self.st, "qc." + self.key)
         key = issues["entries"][0]["id"]
         self.edit("restorePoint", seq=point, checked=True)
@@ -105,12 +129,24 @@ class Edits(unittest.TestCase):
             ep["draft"].update(cast={}, selected={})
             ep["signatures"] = {}
             self.st.update(ep, "withdraw", {})
-        ep = self.edit("restorePoint", seq=self.history()["points"][0]["seq"], checked=True)
-        self.assertFalse(ep["signatures"] or ep["draft"]["cast"] or ep["draft"]["selected"])
+        ep = self.edit(
+            "restorePoint", seq=self.history()["points"][0]["seq"], checked=True
+        )
+        self.assertFalse(
+            ep["signatures"] or ep["draft"]["cast"] or ep["draft"]["selected"]
+        )
         for i in range(36):
             self.edit("delivery", goal=["picture", "english"][i % 2])
-        self.assertEqual(self.st.sql("SELECT count(*) FROM edit_states WHERE stack='undo'").fetchone()[0], 30)
-        self.st.sql("INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs) "
-                    "VALUES('test',?,1,'sample','queued','','','')", self.key)
+        self.assertEqual(
+            self.st.sql(
+                "SELECT count(*) FROM edit_states WHERE stack='undo'"
+            ).fetchone()[0],
+            30,
+        )
+        self.st.sql(
+            "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs) "
+            "VALUES('test',?,1,'sample','queued','','','')",
+            self.key,
+        )
         with self.assertRaises(Problem):
             self.edit("undoEdit", seq=self.history()["undo"]["seq"], checked=True)
