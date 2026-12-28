@@ -45,7 +45,7 @@ def checks(browsers, profiles, suite=False):
         )
         yield "dialogue_cases", [*py, "tests/dialogue_cases.py"], True
     for browser in dict.fromkeys(browsers):
-        cmd = [*py, "tests/desk_cases.py", "--browser", browser]
+        cmd = [*py, "tests/desk_cases.py", "--browser", browser, "--paired"]
         yield browser + "-practice", [*cmd, "--practice"], True
         yield browser + "-projects", cmd, True
         if suite:
@@ -161,6 +161,7 @@ def exercise(folder, label, cmd, use_out):
                     audioSamples=data["audio_samples"],
                 )
             detail.update(
+                actions=data["actions"],
                 screens=sorted(layouts),
                 completeWidths=all(
                     {320, 390, 768, 1024, 1420} <= widths for widths in layouts.values()
@@ -198,6 +199,18 @@ def exercise(folder, label, cmd, use_out):
                 k for k in ("picture", "english", "dub") if data[k]["passed"]
             ]
     return detail
+
+
+def check_views(rows, required):
+    automated = {"batch", "episodes", "recipe", "hold", "automated"}
+    workspace = {"start", "advanced-start", "guide", "project", "library", "backups", "worker", "disc-map"}
+    expected = {
+        (view, "automated" if name in automated else "workspace" if name in workspace else "manual",
+         name, "passed")
+        for name in required for view in ("Easy", "Advanced")
+    }
+    if not rows or len(rows) != len(expected) or set(map(tuple, rows)) != expected:
+        raise RuntimeError("Each view must pass each required workflow exactly once.")
 
 
 def check_evidence(detail):
@@ -256,7 +269,8 @@ def check_evidence(detail):
                 "practice-start",
                 "practice-setup",
                 "practice-media",
-                "advanced-picture",
+                "switched-picture",
+                "comparison",
                 "detail",
                 "practice-english",
                 "filtered-cues",
@@ -298,6 +312,7 @@ def check_evidence(detail):
                 raise RuntimeError("Incomplete independent media decode.")
         if not required.issubset(detail["screens"]):
             raise RuntimeError("Browser screens missing.")
+        check_views(detail.get("actions"), required)
     if label == "clock" and detail["frameRates"] != 6:
         raise RuntimeError("Missing frame clock coverage.")
     if label == "picture_alignment" and (

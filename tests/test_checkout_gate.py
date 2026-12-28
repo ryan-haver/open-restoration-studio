@@ -14,6 +14,13 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parent), *sys.path]
 
 
 class CheckoutGate(unittest.TestCase):
+    def test_missing_skipped_and_duplicate_view_receipts_fail(self):
+        rows = [[v, "manual", "language", "passed"] for v in ("Easy", "Advanced")]
+        runner.check_views(rows, {"language"})
+        for bad in (None, rows[:1], rows * 2, rows[:1] * 2, [rows[0], rows[1][:3] + ["skipped"]]):
+            with self.assertRaises(RuntimeError):
+                runner.check_views(bad, {"language"})
+
     def test_both_review_views_required(self):
         cases = [
             [view, "manual", task, "passed"]

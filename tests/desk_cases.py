@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
@@ -224,7 +225,24 @@ if __name__ == "__main__":
         action="store_true",
         help="Use the built-in practice project in a clean workspace.",
     )
+    args.add_argument("--paired", action="store_true", help="Run both views on fresh independent workspaces.")
     a = args.parse_args()
     folder = a.out.resolve()
     folder.mkdir(parents=True, exist_ok=False)
-    (practice if a.practice else browser)(folder, a.browser)
+    run = practice if a.practice else browser
+    if a.paired:
+        os.environ["STUDIO_CASE_VIEW"] = "Advanced"
+        with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+            run(Path(temp), a.browser)
+            other = json.loads((Path(temp) / "passed.json").read_bytes())
+    os.environ["STUDIO_CASE_VIEW"] = "Easy"
+    run(folder, a.browser)
+    if a.paired:
+        path = folder / "passed.json"
+        result = json.loads(path.read_bytes())
+        for field in ("widths", "events", "version", "clock", "decoded_frames",
+                      "audio_samples", "pcm", "package", "language"):
+            if result.get(field) != other.get(field):
+                raise RuntimeError(f"Easy and Advanced differ on {field}.")
+        result["actions"].extend(other["actions"])
+        path.write_text(json.dumps(result, indent=2), "utf8")

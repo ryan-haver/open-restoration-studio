@@ -39,7 +39,13 @@ const run = async () => {
     await show('[data-ready=true]');
     await p.screenshot({ path: path.join(root, name + '.png') });
   };
+  const view = process.env.STUDIO_CASE_VIEW || 'Easy';
+  const actions = [];
   const sizes = async (name) => {
+    const observed = await p.locator('#view [aria-pressed=true]').getAttribute('value');
+    const switching = name === 'switched-picture';
+    assert.equal(observed, (switching ? (view === 'Easy' ? 'Advanced' : 'Easy')
+      : name === 'advanced-start' ? 'Advanced' : view).toLowerCase(), name);
     for (const width of [320, 390, 768, 1024, 1420]) {
       await p.setViewportSize({ width, height: 915 });
       const result = await p.evaluate(() => ({
@@ -79,6 +85,10 @@ const run = async () => {
       assert.deepEqual(result.tags, [], name + ' control overflow');
       widths.push([name, width]);
     }
+    const policy = ['batch', 'episodes', 'recipe', 'hold', 'automated'].includes(name)
+      ? 'automated' : ['start', 'advanced-start', 'guide', 'project', 'library', 'backups', 'worker', 'disc-map'].includes(name)
+        ? 'workspace' : 'manual';
+    actions.push([view, policy, name, 'passed']);
   };
   let testedRepair = false, testedFinding = false;
   const shotReport = async () => {
@@ -209,6 +219,7 @@ const run = async () => {
       return;
     }
     const audit = require('./accessibility.cjs');
+    await click(view);
     await sizes('start');
     await audit(p, 'First use');
     const advanced = p.locator('#view [value=advanced]');
@@ -220,6 +231,7 @@ const run = async () => {
     await sizes('advanced-start');
     await audit(p, 'Advanced');
     await click('Easy');
+    await click(view);
     await p.getByRole('button', { name: 'Studio guide', exact: true }).focus();
     await p.keyboard.press('Enter');
     await show('dialog[open]');
@@ -285,7 +297,13 @@ const run = async () => {
     await p.keyboard.press('Enter');
     await show('#drop');
     events.push('layout preference, library search, resume and accessibility');
+    await p.route(/\/upload\?.*transfer=finish/, (route) => route.abort(), { times: 1 });
     await p.locator('#pick').setInputFiles(path.join(root, 'example.mkv'));
+    await p.getByText(/Check the episode or choose the same file to resume/).first().waitFor();
+    await p.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+    await p.locator('#pick').setInputFiles(path.join(root, 'example.mkv'));
+    await click('Resume copy');
+    events.push('resume interrupted original copy after final block');
     await click('Analyze source');
     await show('[name=confirmed]');
     await sizes('probe');
@@ -345,6 +363,10 @@ const run = async () => {
     await click('Edit shots');
     await p.locator('[name=currentShot]').selectOption('1');
     await p.getByText(/Face · 23, 0/).waitFor();
+    await p.locator('[name=shape]').selectOption('polygon');
+    await p.locator('[name=vertices]').fill('10,10 24,10 10,24');
+    await p.locator('[name=retain]').fill('75');
+    await p.locator('#shapeDraft polygon').waitFor({ state: 'attached' });
     await p.locator('[name=area]').fill('Second box');
     assert(await p.locator('[data-act=unprotect]').isDisabled());
     assert(await p.locator('[data-act=trackRegion]').isDisabled());
@@ -706,6 +728,22 @@ const run = async () => {
     assert.match(zip.suggestedFilename(), /^delivery-[0-9a-f]{12}\.zip$/);
     await zip.saveAs(path.join(root, 'delivery.zip'));
     fs.writeFileSync(path.join(root, 'manifest.sha256'), pinned + '\n', { flag: 'wx' });
+    await p.getByText('Make another format', { exact: true }).click();
+    assert.equal(await p.locator('[data-form=convert] option').count(), 6);
+    await click('Queue conversion');
+    const converted = p.getByRole('link', { name: 'Download converted ZIP' });
+    await converted.waitFor();
+    const convertedUrl = await converted.getAttribute('href');
+    const zipResponse = await p.request.get(base + convertedUrl);
+    assert.equal(zipResponse.status(), 200);
+    assert.equal((await zipResponse.body()).readUInt32LE(0), 0x04034b50);
+    const reportUrl = await p.getByRole('link', { name: 'Conversion report' }).getAttribute('href');
+    const receipt = await (await p.request.get(base + reportUrl)).json();
+    assert.equal(receipt.inputManifest, pinned);
+    assert.equal(receipt.profile, 'screening');
+    assert.equal(receipt.approved, false);
+    assert(receipt.files['picture.mp4'] && receipt.files['english.srt']);
+    assert.equal(await packageLink.getAttribute('href'), url);
     await sizes('signed-delivery');
     events.push('manual with typed English and approval', 'approved delivery ZIP with separate digest');
     await p.getByRole('link', { name: 'English', exact: true }).click();
@@ -719,6 +757,8 @@ const run = async () => {
     assert.equal(await p.getByText('Save approved MKV').count(), 0);
     assert.equal(await packageLink.count(), 0);
     assert.equal((await p.request.get(base + url)).status(), 409);
+    assert.equal((await p.request.get(base + convertedUrl)).status(), 409);
+    assert.equal((await p.request.get(base + reportUrl)).status(), 409);
     events.push('upstream edit clears release and revokes the old package URL');
     await p.getByRole('link', { name: 'Projects', exact: true }).first().click();
     await sizes('library');
@@ -754,6 +794,7 @@ const run = async () => {
         channel,
         version: browser.version(),
         events,
+        actions,
         widths,
         errors,
       }),
