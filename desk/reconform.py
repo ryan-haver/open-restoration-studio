@@ -39,7 +39,15 @@ def segments(source, target, mapping):
             all(a[1] <= b[0] for a, b in zip(rows, rows[1:], strict=False)),
             "Overlapping ranges are ambiguous. Map each occurrence separately.",
         )
-    return spans
+    continuous = []
+    for first, end, new in spans:
+        if continuous:
+            start, previous_end, mapped = continuous[-1]
+            if first == previous_end and first - start == new - mapped:
+                continuous[-1] = (start, end, mapped)
+                continue
+        continuous.append((first, end, new))
+    return continuous
 
 
 def remap(source, target, mapping, cues):

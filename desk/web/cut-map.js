@@ -32,11 +32,14 @@ export function initCutMap(handlers, forms, save) {
   }
   handlers.mapCut = () => edit();
   handlers.adjustMap = () => edit(preview.values);
-  forms.previewMap = async (values) => {
+  forms.previewMap = async (values, formNode) => {
     const ep = state.ep;
     const request = {source:values.source, mapping:parseMap(values.ranges)};
     const result = await action('previewMap',request);
-    if (ep !== state.ep || !$('[data-form=previewMap]')) return;
+    if (ep !== state.ep || !formNode.isConnected || !formNode.closest('dialog[open]')) return;
+    if (formNode.elements.source.value !== values.source || formNode.elements.ranges.value !== values.ranges)
+      throw Error('The matches changed. Preview again to use the new values.');
+    const sourceName = formNode.elements.source.selectedOptions[0].textContent;
     preview = {values, request, result, ep};
     const {moved,skipped,originalTimes} = result;
     const rows = moved.map(([number,cue]) => {
@@ -45,6 +48,7 @@ export function initCutMap(handlers, forms, save) {
         clock(start)+' – '+clock(stop)+' → '+clock(cue.in)+' – '+clock(cue.out)+'</small></article>';
     });
     openDialog('Compare editions', form('applyMap',
+      '<p>From '+h(sourceName)+' · revision '+result.basis.revision+' to '+h(ep.name)+'</p>' +
       '<p>'+moved.length+' subtitles to copy · '+skipped.length+' omitted. New subtitle IDs require bilingual review. Takes and approvals stay with the original. Saving clears dependent reviews, mixes and delivery approval on this cut.</p>' +
       (skipped.length ? '<details open><summary>Omitted subtitles</summary><div class="cues">'+
         skipped.map(([number,reason])=>'<p>Cue '+number+' · '+h(reason)+'</p>').join('')+'</div></details>' : '') +

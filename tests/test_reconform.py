@@ -66,6 +66,14 @@ class CutMap(unittest.TestCase):
             )
         )
 
+    def test_adjacent_matches(self):
+        moved, omitted = remap(clock(), clock(), [[100,200,100],[0,50,0],[50,100,50]],
+                               [cue(2000,4100)])
+        self.assertEqual(omitted, [])
+        self.assertEqual(moved[0][1]["out"],4100)
+        _, omitted = remap(clock(),clock(),[[0,50,0],[50,100,51]], [cue(2000,2100)])
+        self.assertEqual(omitted, [[1, "Crosses an edit"]])
+
     def test_frame_precision(self):
         for rate in [
             (24, 1),

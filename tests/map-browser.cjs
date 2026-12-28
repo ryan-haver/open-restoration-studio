@@ -20,6 +20,7 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       await click('Preview matches');
       await p.locator('[data-form=applyMap]').waitFor();
       await audit(p,'Compare editions');
+      assert.match(await p.locator('dialog').innerText(), /From Old .* to Revised/);
       assert.match(await p.locator('dialog').innerText(),/1 omitted/);
       await click('Edit matches');
       assert.equal(await p.locator('[name=ranges]').inputValue(),'0,5,10');
