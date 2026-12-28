@@ -1,6 +1,7 @@
 /** In-memory series fixture. No server, browser, user project or filesystem output. */
 import assert from 'node:assert/strict';
 import './polygon-input.mjs';
+import './ranked-warnings.mjs';
 import './timing-preview.mjs';
 import { libraryChanged, projectCounts, projection, series, remaining } from '../desk/web/series.js';
 import { api, state } from '../desk/web/ui.js';

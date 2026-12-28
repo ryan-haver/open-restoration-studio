@@ -22,6 +22,39 @@ function progress(e) {
   </div>`;
 }
 
+function warningList(e, detector = '', page = 0) {
+  const q = e.inspection;
+  const warnings = e.results[q.kind].warnings;
+  const entries = q.ranked.filter(i => !detector || warnings[i].kind === detector);
+  const start = page * 6;
+  const end = Math.min(start + 6, entries.length);
+  return `<small role="status">Warnings ${start + 1}–${end} of ${entries.length}</small>
+    ${entries.slice(start, end).map(i => {
+      const z = warnings[i];
+      const row = q.rows.find(r => r.first <= z.frame && z.frame < r.end);
+      const score = z.threshold ? ' · ' + (z.score / z.threshold).toFixed(2) + '× threshold' : '';
+      return `<div class="split"><span>${h(z.kind)}${score}<br>
+        <small>Shot ${row.shot} · ${label[stateOf(e, row)]}</small></span>
+        ${button('Inspect frame ' + z.frame, 'inspectWarning', i, 'tight')}</div>`;
+    }).join('')}
+    <div class="actions">
+      ${start ? button('Previous warnings', 'pageWarnings', page - 1, 'tight') : ''}
+      ${end < entries.length ? button('Next warnings', 'pageWarnings', page + 1, 'tight') : ''}
+    </div>`;
+}
+
+function rankedReview(e) {
+  const q = e.inspection;
+  if (!q.ranked?.length) return '';
+  const types = new Set(e.results[q.kind].warnings.map(z => z.kind));
+  const detectors = { '': 'All detectors', ...Object.fromEntries([...types].sort().map(k => [k,k])) };
+  return `<details><summary>Ranked picture warnings (${q.ranked.length})</summary>
+    <p>New black frames and possible freezes come first, then the largest multiples of each trigger.
+    Inspect the pair before deciding. Filters leave every required check in place.</p>
+    ${select('Detector', 'warningKind', detectors, '')}
+    <div class="stack small" id="rankedWarnings" tabindex="-1">${warningList(e)}</div></details>`;
+}
+
 export function checklist(e) {
   const q = e.inspection;
   const sign = e.signatures[q.stage];
@@ -32,6 +65,7 @@ export function checklist(e) {
     : 'Check the cuts and watch each shot in motion, including unflagged shots.';
   const legacy = sign && !sign.inspection;
   return `<div class="stack small checks">
+    ${rankedReview(e)}
     ${legacy ? '<strong>Earlier approval · no individual shot checks</strong>' : progress(e)}
     <small>${source} · ${flagged} flagged${q.kind === 'sample' ? ' · sample only' : ''}. ${warning}</small>
     <div class="actions">${button(sign ? 'View shot review' : complete(e) ? 'Review decisions' : 'Review shots', 'reviewShots', '', sign || complete(e) ? 'tight' : 'primary')}
@@ -53,13 +87,15 @@ function allowedToLeave() {
   delete menu().dataset.dirty;
   return true;
 }
-function openShot(row, at, reviewer = '', fit = true) {
+function openShot(row, at, reviewer = '', fit = true, preferred = null) {
   const e = state.ep, q = e.inspection;
   if (!row || !allowedToLeave()) return;
   if ($('main [data-edited]')) throw Error('Save the changes on the Picture page before reviewing shots.');
   const prior = saved(e, row);
   if (!reviewer && prior) reviewer = prior.name;
   const flags = row.flags.map((i) => e.results[q.kind].warnings[i]);
+  const selectedFlag = row.flags.indexOf(preferred);
+  if (selectedFlag > 0) flags.unshift(...flags.splice(selectedFlag, 1));
   const locked = !!e.signatures[q.stage] || !!running();
   const frames = [...new Set(flags.map((z) => z.frame))].sort((a, b) => a - b);
   const mid = Math.floor((row.first + row.end - 1) / 2);
@@ -196,6 +232,18 @@ function paint(at) {
 
 export function initInspection({ handlers, forms, save, render }) {
   Object.assign(handlers, {
+    inspectWarning: (id) => {
+      const e = state.ep;
+      const q = e.inspection;
+      const z = e.results[q.kind].warnings[Number(id)];
+      const row = q.rows.find(r => r.first <= z.frame && z.frame < r.end);
+      openShot(row, z.frame, '', true, Number(id));
+    },
+    pageWarnings: (id) => {
+      const panel = $('#rankedWarnings');
+      panel.innerHTML = warningList(state.ep, $('[name=warningKind]').value, Number(id));
+      panel.focus();
+    },
     reviewShots: () => openShot(firstOpen(state.ep) || state.ep.inspection.rows[0]),
     inspect: (at) => openShot(state.ep.inspection.rows.find((r) => r.first <= +at && +at < r.end), +at, '', false),
     goStill: (at) => paint(+at),
@@ -262,6 +310,10 @@ export function initInspection({ handlers, forms, save, render }) {
   };
   document.addEventListener('change', (ev) => {
     const input = ev.target;
+    if (input.name === 'warningKind') {
+      $('#rankedWarnings').innerHTML = warningList(state.ep, input.value);
+      return;
+    }
     if (input.name !== 'compareShot') return;
     const to = view.q.rows.find((r) => r.shot === Number(input.value));
     if (state.busy || !to) input.value = String(view.row.shot);

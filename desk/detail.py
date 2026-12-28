@@ -9,6 +9,29 @@ from .core import require
 from .media import ff
 
 
+LIMITS = {
+    "fine lines": 0.24,
+    "sparse line loss": 0.65,
+    "image change": 0.055,
+    "protected detail": 0.033,
+    "new black frame": 1,
+    "possible freeze": 1,
+    "new clipped levels": 0.04,
+    "luma jump": 12 / 255,
+    "single-frame flash": 10 / 255,
+    "new combing": 0.008,
+}
+
+
+def comb_runs(frame):
+    """Locate alternating scanline excursions. Isolated ink lines do not count."""
+    middle = frame[1:-1, ::4]
+    above = middle - frame[:-2, ::4]
+    below = middle - frame[2:, ::4]
+    peaks = ((above > 24) & (below > 24)) | ((above < -24) & (below < -24))
+    return peaks[:-2] & peaks[1:-1] & peaks[2:]
+
+
 def seconds(t):
     return f"{float(t):.9f}"
 
@@ -154,6 +177,7 @@ def assess(ref, clock, a, b, seg, source_size, areas):
     scanned = 0
     previous = None
     previous_offset = None
+    last_step = None
     held = 0
 
     def flag(tag, risk, frame, x, y, width, height, kind):
@@ -166,6 +190,7 @@ def assess(ref, clock, a, b, seg, source_size, areas):
             w=width,
             h=height,
             score=float(risk),
+            threshold=LIMITS[kind],
             kind=kind,
         )
 
@@ -190,6 +215,23 @@ def assess(ref, clock, a, b, seg, source_size, areas):
                 tile,
                 "fine lines",
             )
+            # A thin feature in a flat tile can disappear below the dense-line
+            # gate. Require a much greater *relative* loss on these tiles.
+            sparse = np.where((xg >= 3) & (xg <= 10), (xg - yg) / (xg + 0.01), 0)
+            row, col = np.unravel_index(np.argmax(sparse), sparse.shape)
+            flag(
+                "sparse", sparse[row, col], i, min(col * tile, w - tile),
+                min(row * tile, h - tile), tile, tile, "sparse line loss",
+            )
+            if h >= 5:
+                comb = comb_runs(y) & ~comb_runs(x)
+                score = float(comb.mean())
+                if score >= LIMITS["new combing"]:
+                    rows = np.flatnonzero(comb.any(axis=1))
+                    cols = np.flatnonzero(comb.any(axis=0))
+                    x0, y0 = int(cols[0]) * 4, int(rows[0])
+                    x1, y1 = min(w, (int(cols[-1]) + 1) * 4), int(rows[-1]) + 5
+                    flag("comb", score, i, x0, y0, x1 - x0, y1 - y0, "new combing")
             delta = np.abs(x - y)
             flag("frame", float(delta.mean()) / 255, i, 0, 0, w, h, "image change")
             # Downsample only temporal diagnostics. Compare against source motion
@@ -212,6 +254,16 @@ def assess(ref, clock, a, b, seg, source_size, areas):
                     flag("hold", 1, i-1, 0, 0, w, h, "possible freeze")
                 if source_motion < 5 and abs(offset-previous_offset) >= 12:
                     flag("pulse", abs(offset-previous_offset)/255, i, 0, 0, w, h, "luma jump")
+                # Look for an isolated residual spike on a stable source.
+                # A matching source flash, cut or monotonic fade must not count.
+                step = offset - previous_offset
+                if source_motion < 5 and last_step is not None and abs(step + last_step) <= 4:
+                    if step * last_step < 0:
+                        flag(
+                            "flash", min(abs(step), abs(last_step)) / 255,
+                            i - 1, 0, 0, w, h, "single-frame flash",
+                        )
+                last_step = step if source_motion < 5 else None
             previous = src_grid, out_grid
             previous_offset = offset
             for j, region in enumerate(areas):
@@ -225,10 +277,7 @@ def assess(ref, clock, a, b, seg, source_size, areas):
                 flag(j, float(err.mean()) / 255, i, x0, y0, rw, rh, "protected detail")
             scanned += 1
     require(scanned == count, "Incomplete detail check.")
-    limits = {"fine lines": 0.24, "image change": 0.055, "protected detail": 0.033}
-    limits.update({"new black frame":1, "possible freeze":1, "new clipped levels":0.04,
-                   "luma jump":12/255})
-    flags = [v for v in worst.values() if v["score"] >= limits[v["kind"]]]
+    flags = [v for v in worst.values() if v["score"] >= v["threshold"]]
     return dict(
-        scanned=scanned, thresholds=limits, worst=list(worst.values()), alerts=flags
+        scanned=scanned, thresholds=LIMITS, worst=list(worst.values()), alerts=flags
     )

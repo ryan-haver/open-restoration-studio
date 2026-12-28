@@ -10,6 +10,18 @@ def stage_of(kind):
     return "sample" if kind == "sample" else "picture"
 
 
+def ranked(warnings):
+    """Stable review order. Older editions have no trigger values on file."""
+    def priority(index):
+        warning = warnings[index]
+        blocking = warning.get("kind") in ("new black frame", "possible freeze")
+        threshold = warning.get("threshold")
+        multiple = warning.get("score", 0) / threshold if threshold else 0
+        return (not blocking, -multiple, warning["frame"], index)
+
+    return sorted(range(len(warnings)), key=priority)
+
+
 def plan(ep, results):
     """Intersect the actual reviewed time span with editorial or proposed cuts."""
     kind = "render" if "render" in results else "sample"
@@ -59,6 +71,7 @@ def plan(ep, results):
         basis=basis,
         truncated=not ranges and bool(ref.get("truncated")),
         rows=rows,
+        ranked=ranked(artifact['warnings']),
     )
 
 
