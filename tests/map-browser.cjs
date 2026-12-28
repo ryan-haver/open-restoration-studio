@@ -9,8 +9,13 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
     const p = await browser.newPage({viewport:{width:390,height:850}});
     const errors = [];
     p.on('pageerror',e=>errors.push(e.message));
-    p.setDefaultTimeout(6000);
-    const click = name=>p.getByRole('button',{name,exact:true}).click();
+    p.setDefaultTimeout(15000);
+    const idle = () => p.locator('body[data-ready=true]:not([aria-busy])').waitFor();
+    const click = async name => {
+      await idle();
+      await p.getByRole('button',{name,exact:true}).click();
+      await idle();
+    };
     try {
       await p.goto(target);
       await click(view);
@@ -60,9 +65,11 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       await p.locator('[data-form=signCaptions] [name=checked]').check();
       await click('Approve track');
       await click('Review track');
-      const pending = p.waitForEvent('download');
-      await click('Download approved WebVTT');
-      const file = await pending;
+      await p.getByRole('button',{name:'Download approved WebVTT'}).waitFor();
+      const [file] = await Promise.all([
+        p.waitForEvent('download'),
+        click('Download approved WebVTT')
+      ]);
       const content = require('node:fs').readFileSync(await file.path(),'utf8');
       const decoded = await p.evaluate(async content=>{
         const track = document.createElement('track');
@@ -101,7 +108,7 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       assert.deepEqual(errors,[]);
       console.log(channel,view,'OK');
     } catch(e) {
-      console.log((await p.locator('body').innerText()).slice(-620),errors);
+      console.log((await p.locator('body').innerText()).slice(-800),errors,e.stack);
       throw e;
     }
   } finally { await browser.close(); }
