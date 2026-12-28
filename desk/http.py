@@ -26,6 +26,7 @@ from .core import (
     fingerprint,
 )
 from .intake import inventory, pick, stream
+from .transfers import transfer
 from .runner import Runner
 from .store import Store
 from . import routing, master, continuity, handoff, operations
@@ -353,12 +354,16 @@ def board(root, inbox, hosts, stop=None, config=None):
         role = req.query.get("role", "source")
         key = req.match_info["key"]
         rev = int(req.headers.get("X-Episode-Revision", "0"))
-        store.get(key, rev)
         if upload.locked():
             raise Conflict(
                 "Another source is transferring. Try again when it finishes."
             )
         async with upload:
+            if "transfer" in req.query:
+                require(role == "source", "Resume only original source files.")
+                result = await transfer(req, store, key, rev)
+                return web.json_response(result, status=201 if result.get("complete") else 200)
+            store.get(key, rev)
             item = await stream(req, store, key, rev, role)
         return web.json_response({"rev": item["rev"]}, status=201)
 

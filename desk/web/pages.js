@@ -227,7 +227,7 @@ function source(e) {
     r = e.results.probe,
     c = e.results.conform;
   if (!a)
-    return `<section class="cols"><div class="panel stack"><h2>Choose the original</h2>${choose()}</div><aside class="panel stack"><h3>Keep a safe original</h3><p>An upload creates a private working copy. For long episodes and discs, choose the inbox to read an existing file in place.</p><p>Use an authorized, unencrypted source with its original sound.</p>${availability()}</aside></section>`;
+    return `<section class="cols"><div class="panel stack"><h2>Choose the original</h2>${choose()}</div><aside class="panel stack"><h3>Keep a safe original</h3><p>An upload creates a private working copy. ${window.crypto?.subtle ? 'After an interruption, choose the same file to resume.' : 'Use localhost or HTTPS for resumable uploads.'} For long episodes and discs, choose the inbox to read an existing file in place.</p><p>Use an authorized, unencrypted source with its original sound.</p>${availability()}</aside></section>`;
   const left = `<div class="panel stack"><div class="split"><h2>${h(a.name)}</h2>${chip(bytes(a.size), 'neutral')}</div>
  ${
    r

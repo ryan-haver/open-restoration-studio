@@ -39,6 +39,7 @@ import { download } from './timing.js';
 import { initNotes } from './notes.js';
 import { editTools, initEdits } from './edits.js';
 import { capturing } from './capture.js';
+import { copyOriginal } from './transfers.js';
 let path = '',
   token = 0,
   ticker,
@@ -319,7 +320,19 @@ async function upload(fileData, role = 'source') {
   const e = state.ep;
   const status = $('#transfer');
   status.innerHTML = `<div class="split">Copying ${h(fileData.name)}${button('Stop transfer', 'stopUpload', '', 'tight')}</div><progress max="100"></progress>`;
-  await new Promise((resolve, reject) => {
+  if (role === 'source' && window.crypto?.subtle) {
+    uploads = new AbortController();
+    try {
+      await copyOriginal(fileData, e, state.desk.guard, status, uploads.signal);
+    } catch (error) {
+      if ($('#pick')) $('#pick').value = '';
+      const message = uploads.signal.aborted ? 'Transfer stopped.' : error.message;
+      throw Error(message + ' Check the episode or choose the same file to resume.');
+    } finally {
+      uploads = null;
+      status.replaceChildren();
+    }
+  } else await new Promise((resolve, reject) => {
     const req = new XMLHttpRequest();
     uploads = req;
     req.open(
