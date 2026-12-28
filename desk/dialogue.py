@@ -249,6 +249,8 @@ def invalidate(ep, stage):
     if "mix" in losses:
         d["dub"] = False
     if "conform" in losses:
+        d.pop("captions", None)
+        ep["signatures"].pop("captions", None)
         d.pop("takeReviews", None)
         d.pop("bus", None)
         d.update(cast.defaults())

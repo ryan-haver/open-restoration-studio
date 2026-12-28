@@ -172,6 +172,12 @@ def restore(st, ep, target):
     ):
         if not current.get(stage) or current[stage] != versions.get(stage):
             ep["signatures"].pop(signature, None)
+    for key in list(ep["signatures"].get("captions",{})):
+        if (current.get("conform") != versions.get("conform") or
+                previous.get("captions",{}).get(key) != d.get("captions",{}).get(key)):
+            ep["signatures"]["captions"].pop(key)
+    if not ep["signatures"].get("captions"):
+        ep["signatures"].pop("captions",None)
     ep.update(draft=d, versions=versions, inspections=target["inspections"])
     ep.pop("routing", None)
     st.invalidate(ep, "master")

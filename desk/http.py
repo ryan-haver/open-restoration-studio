@@ -382,6 +382,9 @@ def board(root, inbox, hosts, stop=None, config=None):
         require(type(rev) is int, "Load the latest episode first.")
         ep = store.get(key, rev)
         studio_access.action(store, key, action, p)
+        if action == "exportCaptions":
+            from .captions import export
+            return web.json_response(export(ep,p.get("track"),p.get("draft")))
         if action == "previewMap":
             from .reconform import preview
             return web.json_response(preview(store, ep, p))

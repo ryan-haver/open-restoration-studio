@@ -23,6 +23,7 @@ import {
   toast,
 } from './ui.js';
 
+import { captionTools, initCaptions } from './captions.js';
 import { cutTools, initCutMap } from './cut-map.js';
 import { compareDraft, resolveDraft } from './draft-compare.js';
 import { cueGuide, initContinuity } from './continuity.js';
@@ -192,6 +193,7 @@ export function english(e) {
  <p>Check plain text and timing first. Conversion may lose formatting. Loading this track replaces the current draft and marks each cue for review.</p>
  ${link('Extracted SRT',file('conform','embedded.srt'))}
  ${button('Load source text','useEmbedded','source')+button('Load English text','useEmbedded','en')}</details>` : ''}
+ ${captionTools(e)}
  ${cues.length ? timingTools() : ''}
  ${e.signatures.language ? '' : trackTools(e)}
  <details><summary>Draft recovery</summary><small>On a private device you can keep unfinished subtitle text in this browser after closing the tab. Clear it before sharing the device.</small><div>${button(persist() ? 'Use tab only' : 'Keep on this device', 'persistCue')}</div></details>
@@ -670,6 +672,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
   initTiming(handlers, forms, change, rep);
   initTracks(handlers, forms, change);
   initCutMap(handlers, forms, rep);
+  initCaptions(handlers, forms, rep);
   initContinuity(handlers, (item) => {
     closeDialog(true);
     seek(item.start);

@@ -10,6 +10,7 @@ from . import conversions
 from . import (
     treatments,
     reconform,
+    captions,
     cadence,
     language,
     dialogue,
@@ -515,7 +516,9 @@ class Store:
         with self.db:
             ep = self.get(key, rev)
             results = self.results(ep)
-            if action == "applyMap":
+            if action in captions.ACTIONS:
+                captions.change(self, ep, results, p, action)
+            elif action == "applyMap":
                 reconform.apply(self, ep, p)
             elif action == "restoreItem":
                 editorial.restore_items(self, ep, results, p)

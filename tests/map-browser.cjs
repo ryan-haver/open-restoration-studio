@@ -36,6 +36,50 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       assert.equal(await p.locator('#view [aria-pressed=true]').getAttribute('value'),view.toLowerCase());
       assert.deepEqual(errors,[]);
       await click('Close');
+      await p.locator('#extraTracks summary').click();
+      await click('Add caption track');
+      await p.getByLabel('Track name').fill('French access');
+      await p.getByLabel('Language tag').fill('fr-CA');
+      await p.getByLabel('Optional subtitle file').setInputFiles({
+        name:'speech.srt',mimeType:'text/plain',buffer:Buffer.from(
+          '1\n00:00:00,200 --> 00:00:01,600\nBonjour\n\n2\n00:00:00,800 --> 00:00:02,500\n[Pluie]\n'),
+      });
+      await click('Continue');
+      await click('Import as draft');
+      await click('Review track');
+      await p.getByText('Overlaps a caption in the same position').waitFor();
+      assert.equal(await p.locator('[data-form=signCaptions]').count(),0);
+      await click('Edit caption 2');
+      await p.getByRole('combobox',{name:'Position',exact:true}).selectOption('top');
+      await p.getByRole('combobox',{name:'Event',exact:true}).selectOption('sound');
+      await click('Save caption');
+      await click('Review track');
+      await p.locator('[data-form=signCaptions]').waitFor();
+      await audit(p,'Separate track');
+      await p.getByLabel('Reviewed by').fill('Test only');
+      await p.locator('[data-form=signCaptions] [name=checked]').check();
+      await click('Approve track');
+      await click('Review track');
+      const pending = p.waitForEvent('download');
+      await click('Download approved WebVTT');
+      const file = await pending;
+      const content = require('node:fs').readFileSync(await file.path(),'utf8');
+      const decoded = await p.evaluate(async content=>{
+        const track = document.createElement('track');
+        const url = URL.createObjectURL(new Blob([content],{type:'text/vtt'}));
+        try {
+          const video = document.createElement('video');
+          const loaded = new Promise((ok,fail)=>{track.onload=ok;track.onerror=()=>fail(Error('WebVTT load'));});
+          track.src=url;video.append(track);track.track.mode='hidden';
+          await loaded;
+          return [...track.track.cues].map(c=>[c.startTime,c.endTime,c.line,c.text]);
+        } finally {URL.revokeObjectURL(url)}
+      },content);
+      assert.deepEqual(decoded,[[.2,1.6,85,'Bonjour'],[.8,2.5,10,'[Pluie]']]);
+      p.once('dialog',d=>d.accept());
+      await click('Withdraw track approval');
+      await p.locator('#extraTracks').getByText(/French access .* Draft/).waitFor();
+      assert.deepEqual(errors,[]);
       await click('History');
       await p.getByLabel('Checkpoint name').fill('Copied wording');
       await click('Save checkpoint');

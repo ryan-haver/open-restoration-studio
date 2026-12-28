@@ -2,7 +2,7 @@ import { $, button, clock, form, h, openDialog, select, state, submit } from './
 
 // Accept the plain-text subset emitted by Studio. Never discard positioning,
 // styling, overlapping cues or other information silently.
-export function parseSidecar(raw, c) {
+export function parseSidecar(raw, c, allowOverlap = false) {
   const body = raw
     .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
@@ -34,7 +34,7 @@ export function parseSidecar(raw, c) {
     )
       throw bad();
     if (vtt && /&(?!(?:lt|gt|amp);)/.test(wording)) throw bad();
-    previous = b;
+    previous = allowOverlap ? a : b;
     const text = vtt
       ? wording.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
       : wording;
