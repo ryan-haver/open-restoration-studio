@@ -137,13 +137,14 @@ export function initTiming(handlers, forms, change) {
           select('Frame alignment', 'frames', { '': 'Keep milliseconds', yes: 'Nearest frame' }, '') +
           num('Snap to saved cuts and program ends within ms (0 disables)', 'snap', 0, 0, 500) +
           submit('Preview timing'),
-      ) + '<div id="timeDelta" class="stack" role="status"></div>',
+      ) + '<div id="timeStatus" role="status"></div><div id="timeDelta" class="stack"></div>',
     );
     const dialog = $('[data-form=timePreview]');
     dialog.oninput = () => {
       const custom = Boolean(dialog.elements.list.value.trim());
       dialog.elements.first.disabled = dialog.elements.last.disabled = custom;
       preview = null;
+      $('#timeStatus').replaceChildren();
       $('#timeDelta').replaceChildren();
     };
   };
@@ -152,14 +153,17 @@ export function initTiming(handlers, forms, change) {
     preview = null;
     const { cues, changes, count } = retime(e, p);
     preview = { e, cues };
+    $('#timeStatus').textContent = changes.length
+      ? `${changes.length} of ${count} selected cues changed. Recheck language, takes, mix and delivery.`
+      : 'No timing changes.';
     $('#timeDelta').innerHTML = changes.length
-      ? `<p>${changes.length} of ${count} selected cues changed. Recheck language, takes, mix and delivery.</p><div class="cues">${changes
+      ? `<div class="cues">${changes
           .map(
             (x) =>
               `<p>#${x.n} ${h(x.old.en || x.old.source)}<br>${clock(x.old.in)} – ${clock(x.old.out)}<br>→ ${clock(x.a)} – ${clock(x.b)}</p>`,
           )
           .join('')}</div>` + button('Apply timing', 'timeApply')
-      : '<p>No timing changes.</p>';
+      : '';
   };
   handlers.timeApply = () => {
     if (preview?.e !== state.ep) throw Error('Preview this revision again.');

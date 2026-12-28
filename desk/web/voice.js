@@ -248,6 +248,7 @@ async function hear() {
 function processing(d) {
   const cast = Object.keys(d.cast).sort();
   if (!cast.length) return '';
+  const unsupported = ['equalizer','deesser','acompressor'].filter(name => !state.desk.features?.voiceFilters?.includes(name));
   const panels = cast.map((name, i) => {
     const fx = d.bus?.effects?.[name] || {};
     const active = fx.presence || fx.threshold || fx.deess;
@@ -259,6 +260,7 @@ function processing(d) {
     </details>`;
   });
   return `<details class="stack"><summary>Character effects · ${cast.filter((name) => Object.hasOwn(d.bus?.effects || {}, name)).length} active</summary>
+    ${unsupported.length ? '<p>Missing FFmpeg filters · '+h(unsupported.join(', '))+'. Keep the corresponding controls at zero.</p>' : ''}
     <small>Zero bypasses each control. Compression uses a 3:1 ratio, 10 ms attack and 120 ms release. Start with small adjustments and listen again after saving.</small>
     ${panels.join('')}
     <small>Applies to every selected take of the character before gain, including dialogue and character stems. The original recordings and dry auditions stay unchanged.</small>

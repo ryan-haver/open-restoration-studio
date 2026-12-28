@@ -103,16 +103,18 @@ def inspect(listing=query):
         )
     missing = []
     optional = []
+    voice = []
     for flag, required in MANDATORY.items():
         present = names(listing("ffmpeg", flag), flag)
         if flag == "-filters":
             from .treatments import REPAIRS
+            voice = sorted({"equalizer", "acompressor", "deesser"} & present)
             optional = [key for key, expr in REPAIRS.items() if expr.split("=")[0] in present]
         missing.extend(sorted(required - present))
     require(
         not missing, "Install a full FFmpeg build. Missing " + ", ".join(missing) + "."
     )
-    return dict(**versions, dvd=dvd, python=sys.version.split()[0], manual=True, repairs=optional)
+    return dict(**versions, dvd=dvd, python=sys.version.split()[0], manual=True, repairs=optional, voiceFilters=voice)
 
 
 if __name__ == "__main__":

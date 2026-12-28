@@ -71,7 +71,7 @@ const note = (label) =>
 const axes = ['x', 'y', 'w', 'h'];
 function markFields() {
   return '<details id="markBox"><summary>Mark a detail on the reference</summary>' +
-    '<p>Load the selected frame. Drag a box or enter source pixels. Clear all four values to omit the mark.</p>' +
+    '<p>Load the selected frame. Drag a box or enter source pixels. Changing frames clears the box. Clear all four values to omit the mark.</p>' +
     button('Load reference frame', 'markFrame') + '<div id="markPreview"></div>' +
     '<div class="actions">' + ['Left', 'Top', 'Width', 'Height'].map((label,i) =>
       input(label, 'mark'+axes[i], '', 'type="number" min="'+(i<2 ? 0 : 1)+'"')).join('') +

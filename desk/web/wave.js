@@ -1,4 +1,4 @@
-import { file, clock } from './ui.js';
+import { file, clock, toast } from './ui.js';
 
 import { at, containingFrame } from './cue-review.js';
 
@@ -11,6 +11,7 @@ export function bindTransport(e, node, video, seek) {
   const go = (frame) => seek(at(e, Math.max(0, Math.min(c.frames - 1, frame))));
   let pending;
   function stop() {
+    document.removeEventListener('visibilitychange', stop);
     if (pending !== undefined) cancelAnimationFrame(pending);
     pending = undefined;
   }
@@ -19,9 +20,10 @@ export function bindTransport(e, node, video, seek) {
     const beginning = performance.now(),
       origin = cursor();
     let last = origin;
+    document.addEventListener('visibilitychange', stop);
     function tick(now) {
       pending = undefined;
-      if (!node.isConnected || !video.paused || video.error || document.hidden) return;
+      if (!node.isConnected || !video.paused || video.error || document.hidden) return stop();
       const elapsed = Math.max(0, now - beginning);
       const target = Math.max(0, origin - 1 - Math.floor((elapsed * c.fps[0]) / (1000 * c.fps[1])));
       if (!video.seeking && target < last) {
@@ -29,11 +31,16 @@ export function bindTransport(e, node, video, seek) {
         last = target;
       }
       if (last > 0) pending = requestAnimationFrame(tick);
+      else stop();
     }
     tick(beginning);
   }
   for (const name of ['blur', 'click']) node.addEventListener(name, stop);
-  for (const name of ['play', 'emptied', 'error']) video.addEventListener(name, stop);
+  for (const name of ['emptied', 'error']) video.addEventListener(name, stop);
+  // A queued play event can arrive after the operator has already reversed.
+  video.addEventListener('play', () => {
+    if (!video.paused) stop();
+  });
   node.addEventListener('keydown', (ev) => {
     if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const [back, pause, play] = node.dataset.keys || 'jkl';
@@ -44,8 +51,12 @@ export function bindTransport(e, node, video, seek) {
     if (shuttle && ev.repeat) return;
     stop();
     if (key === pause) video.pause();
-    else if (key === play) video.play().catch(() => video.pause());
-    else if (key === back) reverse();
+    else if (key === play) {
+      video.play().catch((error) => {
+        if (error.name !== 'AbortError' && node.isConnected && video.paused && pending === undefined)
+          toast('Playback unavailable.');
+      });
+    } else if (key === back) reverse();
     else if (key === 'home') go(0);
     else if (key === 'end') go(c.frames - 1);
     else {

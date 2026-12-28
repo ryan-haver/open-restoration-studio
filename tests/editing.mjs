@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { at, fc } from '../desk/web/cue-review.js';
-import { bindTransport } from '../desk/web/wave.js';
+import { bindTransport, overview } from '../desk/web/wave.js';
 import { retime } from '../desk/web/timing.js';
 
 function fixture(fps = [25, 1]) {
@@ -37,7 +37,9 @@ for (const invalid of ['2-', '1e3', '1,', '0', '4-2', '1.2', '6001', '2,,4', '1,
 
 // Simulate a paused decoder and the animation clock. Reject multiple pending
 // animation callbacks so repeated key events cannot create another shuttle.
-globalThis.document = { hidden: false };
+const doubles = ['document', 'window', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver'];
+const original = new Map(doubles.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 let now = 0, pending;
 globalThis.performance = { now: () => now };
 globalThis.requestAnimationFrame = (fn) => {
@@ -87,6 +89,8 @@ for (const rate of rates) {
   assert(press('J'));
   assert(video.paused);
   assert.equal(frame, c.frames - 2);
+  // A delayed native play event must not cancel the newer reverse command.
+  video.dispatchEvent(new Event('play'));
   press('J', { repeat: true });
   video.seeking = true;
   tick(100);
@@ -112,8 +116,35 @@ for (const rate of rates) {
   assert.equal(pending, undefined);
   press('End');
   press('a');
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(pending, undefined);
+  press('a');
   node.isConnected = false;
   tick(10);
   assert.equal(pending, undefined);
 }
-console.log('Reverse shuttle, focus, seek pressure and cue selection passed at', rates.length, 'rates.');
+
+// Missing envelopes must leave the tracks visible and keyboard-accessible.
+const labels = [], attributes = {};
+const tracks = Object.assign(new EventTarget(), {
+  dataset: {}, isConnected: true, hidden: true, clientWidth: 400, clientHeight: 116,
+  getContext: () => ({ setTransform() {}, clearRect() {}, fillRect() {}, fillText(label) { labels.push(label); } }),
+  setAttribute(key, value) { attributes[key] = value; },
+});
+document.querySelector = (s) => (s === '#waveform' ? tracks : {});
+globalThis.window = { devicePixelRatio: 1 };
+globalThis.ResizeObserver = class { observe() {} };
+e.draft.selected = {};
+let ms;
+overview(e, new EventTarget(), (next) => { ms = next; });
+assert.equal(tracks.hidden, false);
+assert(labels.includes('No waveform'));
+assert.equal(attributes['aria-valuemin'], 513);
+tracks.dispatchEvent(Object.assign(new Event('keydown'), { key: 'End' }));
+assert.equal(ms, attributes['aria-valuemax']);
+assert.equal(ms, at(e, e.results.conform.clock.frames - 1));
+for (const [key, descriptor] of original) {
+  if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+  else delete globalThis[key];
+}
+console.log('Reverse shuttle, focus and seek pressure passed at', rates.length, 'rates. Cue lists and missing audio passed.');

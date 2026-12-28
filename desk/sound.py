@@ -1,7 +1,6 @@
 """Original recordings, measured dry takes, and a 48 kHz session on the file clock."""
 
 from __future__ import annotations
-from functools import lru_cache
 import math
 from pathlib import Path
 import re
@@ -401,12 +400,15 @@ def mix(spec, out, report):
     require(len(stems)<=32,"Export up to 32 separate characters per session.")
     if stems:
         space(out, n*(17+3*len(stems)) + 128*MIB + preview.stat().st_size + int(n*0.6))
+    active = set(speakers.values())
     inserts = {
         name: voice_filters(settings)
-        for name, settings in bus.get("effects", {}).items()
+        for name, settings in bus.get("effects", {}).items() if name in active
     }
-    # At most two 120 s mono float takes (44 MiB total) retained per job.
-    processed = lru_cache(maxsize=2)(render_voice)
+    # Keep only takes spanning blocks. Bound by bytes, without evicting other
+    # overlapping performances if a particularly dense scene exceeds the cap.
+    processed = {}
+    cached_bytes = 0
     phase = np.zeros(3)
     peaks = [0.0, 0.0]
     sorted_events = sorted(events, key=lambda item: item[0])
@@ -440,7 +442,15 @@ def mix(spec, out, report):
                 filters = inserts.get(character)
                 first = choice["trim"] * 48
                 if filters:
-                    take = processed(path, first, b - a, filters)
+                    key = choice["cue"]
+                    take = processed.get(key)
+                    if take is None:
+                        take = render_voice(path, first, b - a, filters)
+                        if b > stop and cached_bytes + take.nbytes <= 2 * RATE * 120 * 4:
+                            processed[key] = take
+                            cached_bytes += take.nbytes
+                    elif b <= stop:
+                        cached_bytes -= processed.pop(key).nbytes
                     data = take[left - a:right - a].copy()
                     del take
                 else:
@@ -476,7 +486,7 @@ def mix(spec, out, report):
                 peaks[1] = max(peaks[1], float(abs(stereo).max()))
                 phase += phase_stats(stereo)
                 write24(final, stereo)
-    processed.cache_clear()
+    processed.clear()
     for name, ch in (("dialogue.wav", 1), ("english-mix.wav", 2), ("effects.wav", 2),
                      *((name,1) for name in stems.values())):
         if not bed and ch == 2:

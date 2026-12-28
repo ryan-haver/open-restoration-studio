@@ -149,18 +149,16 @@ def edit(st, ep, action, p):
 
 def forecast(st, project):
     """Estimate outstanding single-worker work from comparable finished jobs."""
-    pending = list(
-        st.sql(
-            "SELECT j.kind FROM jobs j JOIN episodes e ON e.id=j.episode "
-            "WHERE e.project=? AND j.state='queued' ORDER BY j.queued",
-            project,
-        )
-    )
+    pending = st.sql(
+        "SELECT j.kind,COUNT(*) FROM jobs j JOIN episodes e ON e.id=j.episode "
+        "WHERE e.project=? AND j.state='queued' GROUP BY j.kind ORDER BY MIN(j.queued)",
+        project,
+    ).fetchall()
     estimates = []
-    for kind, count in Counter(row[0] for row in pending).items():
+    for kind, count in pending:
         samples = []
         for started, ended, result in st.sql(
-            "SELECT j.started,j.ended,j.result FROM jobs j JOIN episodes e ON e.id=j.episode "
+            "SELECT j.started,j.ended,json_extract(j.result,'$.files') FROM jobs j JOIN episodes e ON e.id=j.episode "
             "WHERE e.project=? AND j.state='done' AND j.kind=? AND j.started IS NOT NULL "
             "AND j.ended IS NOT NULL AND j.result IS NOT NULL ORDER BY j.ended DESC LIMIT 20",
             project,
@@ -169,7 +167,7 @@ def forecast(st, project):
             seconds = (
                 datetime.fromisoformat(ended) - datetime.fromisoformat(started)
             ).total_seconds()
-            files = json.loads(result).get("files")
+            files = json.loads(result) if result else None
             if (
                 seconds > 0
                 and files
