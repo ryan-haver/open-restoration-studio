@@ -101,41 +101,114 @@ function scope(ctx, plot, levels, mode) {
   pen.globalAlpha = 1;
 }
 
-// Mirror the same decoded picture and caption. There is one clock and one audio source.
-function secondViewer(box, canvas) {
-  const child = window.open('', '_blank', 'popup,width=960,height=640');
+// One decoder and one audio source. The pop-up can follow the editor or inspect
+// another crop of the same decoded reference while the editor stays unchanged.
+let visit;
+function secondViewer(box, canvas, video, control, workspace, step, repaint) {
+  const child = window.open('', '_blank', 'popup,width=960,height=720');
   if (!child) throw Error('Allow a comparison window for this site.');
   const doc = child.document;
-  const button = box.querySelector('[data-act=secondScreen]');
+  const toggle = box.querySelector('[data-act=secondScreen]');
   const screen = doc.createElement('canvas');
   const label = doc.createElement('div');
   const position = doc.createElement('p');
-  const done = doc.createElement('button');
+  const panel = doc.createElement('div');
+  const commands = doc.createElement('div');
+  const status = doc.createElement('span');
+  const key = workspace + '.monitor';
   doc.title = 'Studio · Comparison';
   doc.documentElement.lang = 'en';
-  doc.body.style.cssText = 'margin:0;background:#090d10;color:#fff;font:1rem system-ui;display:grid;grid-template-rows:minmax(0,1fr) auto auto auto;height:100dvh;text-align:center';
-  screen.style.cssText = 'object-fit:contain;width:100%;height:100%';
-  screen.setAttribute('aria-label','Comparison from the subtitle editor');
+  doc.body.style.cssText = 'margin:0;background:#090d10;color:#fff;font:1rem system-ui;display:grid;grid-template-rows:minmax(8rem,1fr) repeat(4,auto);height:100dvh;text-align:center';
+  screen.style.cssText = 'object-fit:contain;width:100%;height:100%;min-width:0';
+  screen.setAttribute('aria-label', 'Comparison from the subtitle editor');
   label.style.cssText = 'white-space:pre-wrap;font-size:clamp(1rem,3vw,2rem);overflow-wrap:anywhere';
-  done.textContent = 'Close comparison';
-  done.style.cssText = 'font:inherit;padding:.6rem';
-  doc.body.append(screen,label,position,done);
+  position.style.margin = '.4rem';
+  panel.style.cssText = commands.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.5rem;padding:.4rem';
+  panel.innerHTML =
+    select('Viewer detail', 'zoom', { follow: 'Follow editor', 1: 'Fit', 2: '2×', 4: '4×', 8: '8×' }, 'follow') +
+    select('Viewer image', 'image', { treatment: 'Treatment', source: 'Source' }, 'treatment') +
+    range('Horizontal', 'x', 50, 0, 100) +
+    range('Vertical', 'y', 50, 0, 100);
+  commands.innerHTML =
+    button('Previous frame', 'previous') + button('Play', 'play') + button('Next frame', 'next') +
+    button('Return to editor', 'editor') + button('Close comparison', 'done');
+  for (const item of panel.querySelectorAll('label')) item.style.cssText = 'display:grid;gap:.2rem';
+  for (const item of [...panel.querySelectorAll('select'), ...commands.children])
+    item.style.cssText = 'font:inherit;padding:.5rem';
+  status.setAttribute('role', 'status');
+  commands.append(status);
+  doc.body.append(screen, label, position, panel, commands);
+  const controls = Object.fromEntries(Array.from(panel.querySelectorAll('[name]'), (el) => [el.name, el]));
+  const { zoom, image, x, y } = controls;
+  let prefs = visit?.key === key ? visit.values : null;
+  try { prefs ??= JSON.parse(localStorage.getItem(key) || '{}'); } catch {}
+  for (const [name, field] of Object.entries(controls)) {
+    const saved = prefs?.[name];
+    if (field.type === 'range' ? /^\d{1,3}$/.test(saved) : [...field.options].some(o => o.value === saved))
+      field.value = saved;
+  }
   const context = screen.getContext('2d');
+  const play = commands.querySelector('[data-act=play]');
+  const playback = () => { play.textContent = video.paused ? 'Play' : 'Pause'; };
+  const back = () => {
+    if (!box.isConnected) return;
+    window.focus();
+    (box.open ? toggle : box.querySelector('summary')).focus({ preventScroll: true });
+  };
   let active = true;
   function close() {
     if (!active) return;
     active = false;
     watch.disconnect();
     window.removeEventListener('pagehide', close);
-    button.textContent = 'Open comparison window';
+    video.removeEventListener('play', playback);
+    video.removeEventListener('pause', playback);
+    toggle.textContent = 'Open comparison window';
     if (!child.closed && screen.isConnected && doc.defaultView === child) child.close();
   }
   const watch = new MutationObserver(() => { if (!box.isConnected) close(); });
-  watch.observe(document.body,{childList:true,subtree:true});
-  window.addEventListener('pagehide',close);
-  child.addEventListener('pagehide',close,{once:true});
-  done.onclick = close;
-  button.textContent = 'Close comparison window';
+  watch.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('pagehide', close);
+  child.addEventListener('pagehide', () => {
+    if (!active) return;
+    close();
+    back();
+  }, { once: true });
+  video.addEventListener('play', playback);
+  video.addEventListener('pause', playback);
+  playback();
+  toggle.textContent = 'Close comparison window';
+  commands.onclick = (event) => {
+    if (!active || !box.isConnected) return;
+    status.textContent = '';
+    switch (event.target.dataset.act) {
+      case 'previous': step(-1); break;
+      case 'next': step(1); break;
+      case 'play':
+        if (!video.paused) video.pause();
+        else video.play().catch((error) => {
+          if (error.name !== 'AbortError') status.textContent = 'Use Play in the editor.';
+        });
+        break;
+      case 'done': close(); back(); break;
+      case 'editor': back(); break;
+    }
+  };
+  function adjust() {
+    image.disabled = zoom.value === 'follow';
+    x.disabled = y.disabled = !(+zoom.value > 1);
+  }
+  adjust();
+  panel.oninput = () => {
+    adjust();
+    const values = Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value]));
+    visit = { key, values };
+    try { localStorage.setItem(key, JSON.stringify(values)); } catch {
+      status.textContent = 'Layout available for this visit only.';
+    }
+    repaint();
+  };
+  play.focus();
   return {
     close,
     get active() { return active && !child.closed; },
@@ -145,7 +218,11 @@ function secondViewer(box, canvas) {
         screen.width = canvas.width;
         screen.height = canvas.height;
       }
-      context.drawImage(canvas,0,0);
+      if (zoom.value === 'follow') context.drawImage(canvas, 0, 0);
+      else {
+        const crop = tile(control, video.videoWidth, video.videoHeight, +zoom.value, +x.value, +y.value);
+        context.drawImage(video, ...crop[image.value], 0, 0, crop.w, crop.h);
+      }
       const wording = document.querySelector('#currentLine')?.textContent || '';
       if (label.textContent !== wording) label.textContent = wording;
       position.textContent = document.querySelector('#time')?.textContent || '';
@@ -186,7 +263,7 @@ export function mount(e, video, seekFrame, key) {
   }
   try {
     const prefs = JSON.parse(localStorage.getItem(workspace) || '{}');
-    if (prefs.layout) layout.value = prefs.layout;
+    if ([...layout.options].some(o => o.value === prefs.layout)) layout.value = prefs.layout;
     if (prefs.keys) transport.value = prefs.keys;
   } catch {}
   applyLayout();
@@ -198,7 +275,7 @@ export function mount(e, video, seekFrame, key) {
       toast('Layout available for this visit only.');
     }
   };
-  const frame = () => video.presented ?? containingFrame(e, video.currentTime);
+  const frame = () => video.seeking || video.presented == null ? containingFrame(e, video.currentTime) : video.presented;
   const info = () => {
     get('#bounds').textContent =
       (loop ? 'Looping ' : 'Range ') + clock(at(e, first)) + ' – ' + clock(at(e, end));
@@ -304,7 +381,8 @@ export function mount(e, video, seekFrame, key) {
         if (viewer?.active) viewer.close();
         else {
           try {
-            viewer = secondViewer(box, canvas);
+            viewer = secondViewer(box, canvas, video, e.results.render.control, workspace,
+              (delta) => seekFrame(e, frame() + delta), paint);
             paint();
           } catch {
             viewer?.close();

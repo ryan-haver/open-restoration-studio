@@ -135,11 +135,15 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await p.bringToFront();
   await seek(1.2,'00:00:01.200');
   await mirror.getByText(/00:00:01.200/).waitFor();
+  await mirror.getByLabel('Viewer detail').selectOption('2');
+  await mirror.getByRole('button', { name: 'Next frame' }).click();
+  await mirror.getByText(/00:00:01.240/).waitFor();
   await mirror.close();
   await p.bringToFront();
   await p.getByRole('button',{name:'Open comparison window'}).waitFor();
   const [again] = await Promise.all([p.waitForEvent('popup'),click('Open comparison window')]);
   await again.waitForSelector('canvas');
+  assert.equal(await again.getByLabel('Viewer detail').inputValue(), '2');
   await p.bringToFront();
   await seek(2.4,'00:00:02.400');
   await p.locator('#waveform').press('a');
