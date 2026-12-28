@@ -35,15 +35,19 @@ for (const mode of ['histogram','parade','vector','luma']) {
   assert.equal(a.bins.reduce((m,v) => m+v), mode === 'parade' ? 6 : 2);
 }
 import { edl, timeline, timecode } from '../desk/web/cutlist.js';
-assert.equal(timecode(1799,[30000,1001]),'00:00:59:29');
-assert.equal(timecode(1800,[30000,1001]),'00:01:00:02');
-assert.equal(timecode(17982,[30000,1001]),'00:10:00:00');
-assert.equal(timecode(107892,[30000,1001]),'01:00:00:00');
+assert.equal(timecode(1799,[30000,1001]),'00:00:59;29');
+assert.equal(timecode(1800,[30000,1001]),'00:01:00;02');
+assert.equal(timecode(17982,[30000,1001]),'00:10:00;00');
+assert.equal(timecode(107892,[30000,1001]),'01:00:00;00');
 assert.throws(()=>timecode(10,[50,1]));
 const cuts = {draft:{ranges:[{first:0,end:50},{first:50,end:75}]},
               results:{conform:{clock:{fps:[25,1],frames:75,lead:0}}}};
 assert.match(edl(cuts),/00:00:02:00 00:00:03:00/);
 assert.equal(JSON.parse(timeline(cuts)).tracks.children[0].children[1].source_range.duration.value,25);
+const fractional = {draft:{ranges:[{first:0,end:1800},{first:1800,end:17982}]},
+  results:{conform:{clock:{fps:[30000,1001],frames:17982,lead:0}}}};
+assert.match(edl(fractional),/FCM: DROP FRAME/);
+assert.match(edl(fractional),/00:01:00;02 00:10:00;00/);
 const report = { rates: [], pilot: [] };
 for (const fps of [
   [25, 1],

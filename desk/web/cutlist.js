@@ -13,9 +13,11 @@ export function timecode(index, fps) {
   }
   if (frames >= nominal * 86400) throw Error('The EDL would wrap midnight.');
   const seconds = Math.floor(frames / nominal);
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60, frames % nominal]
+  const hms = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((x) => String(x).padStart(2, '0'))
     .join(':');
+  // CMX readers may use the separator even when FCM declares drop frame.
+  return hms + (rate === '30000/1001' ? ';' : ':') + String(frames % nominal).padStart(2, '0');
 }
 
 export function edl(e) {

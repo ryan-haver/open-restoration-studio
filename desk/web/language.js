@@ -335,21 +335,48 @@ function keyFor(e = state.ep) {
 function persist() {
   try { return localStorage.getItem(keyFor() + '.keep') === 'yes'; } catch { return false; }
 }
-function unfinished() {
+const tabId = Array.from(crypto.getRandomValues(new Uint8Array(12)), n=>n.toString(16).padStart(2,'0')).join('');
+const owned = () => keyFor() + '.copy.' + tabId;
+function parseSaved(raw) {
   try {
-    const saved = JSON.parse((persist() ? localStorage : sessionStorage).getItem(keyFor()) || 'null');
-    return saved && saved.row && typeof saved.row.en === 'string' ? saved : null;
-  } catch {
-    return null;
-  }
+    const saved = JSON.parse(raw);
+    return saved?.row && typeof saved.row.en === 'string' ? saved : null;
+  } catch { return null; }
 }
+function unfinished() {
+  try { return parseSaved(sessionStorage.getItem(keyFor())); } catch { return null; }
+}
+let alternatives = [];
 function cueBanner() {
   const area = $('#recoveredCue');
-  if (!area) return;
+  if (!area || !state.ep) return;
   const data = unfinished();
-  area.hidden = !data;
-  if (!data) return;
-  area.innerHTML = `<small>Unfinished subtitle saved ${persist() ? 'on this device' : 'in this tab'}.</small>${button('Recover draft', 'restoreCue', '', 'tight')}${button('Discard', 'discardCue', '', 'plain tight')}`;
+  const prefix = keyFor() + '.copy.';
+  alternatives = [];
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix) || key === owned()) continue;
+      const raw = localStorage.getItem(key), value = parseSaved(raw);
+      if (value && (!data || data.copy !== key || value.stamp !== data.stamp))
+        alternatives.push({key,raw,value});
+    }
+  } catch {}
+  area.hidden = !data && !alternatives.length;
+  area.innerHTML = (data ? `<small>Unfinished subtitle saved in this tab.</small>${button('Recover draft', 'restoreCue', '', 'tight')}${button('Discard', 'discardCue', '', 'plain tight')}` : '') +
+    alternatives.map(({value},i) =>
+      `<div><small>Device draft · r${h(value.rev)} · ${h(value.row.en.slice(0,60))}</small>
+       ${button('Recover copy','copyDraft',i,'tight') + button('Discard copy','discardDraft',i,'plain tight')}</div>`).join('');
+}
+function clearCue() {
+  try {
+    const saved = unfinished();
+    sessionStorage.removeItem(keyFor());
+    if (saved?.copy && saved.copy.startsWith(keyFor()+'.copy.')) {
+      const prior = parseSaved(localStorage.getItem(saved.copy));
+      if (prior?.stamp === saved.stamp) localStorage.removeItem(saved.copy);
+    }
+  } catch {}
+  cueBanner();
 }
 function storeCue(force = false) {
   const f = $('[data-form=line]');
@@ -358,26 +385,23 @@ function storeCue(force = false) {
   const old = unfinished();
   if (old && !force && (old.row.id !== row.id || old.job !== state.ep.versions.conform)) return false;
   try {
-    (persist() ? localStorage : sessionStorage).setItem(
-      keyFor(),
-      JSON.stringify({
-        row,
-        job: state.ep.versions.conform,
-        rev: state.ep.rev,
-      }),
-    );
+    const copy = persist() ? owned() : null;
+    const raw = JSON.stringify({row,copy,stamp:tabId+'-'+performance.now(),job:state.ep.versions.conform,rev:state.ep.rev});
+    sessionStorage.setItem(keyFor(),raw);
+    if (copy) localStorage.setItem(copy,raw);
     cueBanner();
     return true;
   } catch {
+    toast('Draft backup incomplete. Copy your text or save it to the episode.');
     return false;
   }
 }
-function clearCue() {
-  try {
-    (persist() ? localStorage : sessionStorage).removeItem(keyFor());
-  } catch {}
+globalThis.window?.addEventListener('storage', event => {
+  if (!state.ep || !event.key?.startsWith(keyFor()+'.')) return;
+  const btn = $('[data-act=persistCue]');
+  if (btn) btn.textContent = persist() ? 'Use tab only' : 'Keep on this device';
   cueBanner();
-}
+});
 function readRow(p) {
   return {
     id: p.id,
@@ -624,11 +648,21 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
   initTiming(handlers, forms, change);
   handlers.persistCue = (_, btn) => {
     const k = keyFor(), keep = !persist(), data = unfinished();
-    const next = keep ? localStorage : sessionStorage;
-    if (data) next.setItem(k, JSON.stringify(data));
-    if (keep) localStorage.setItem(k + '.keep', 'yes');
-    else localStorage.removeItem(k + '.keep');
-    (keep ? sessionStorage : localStorage).removeItem(k);
+    if (keep) {
+      localStorage.setItem(k + '.keep','yes');
+      if (data) {
+        const raw = JSON.stringify({...data,copy:owned(),stamp:tabId+'-'+performance.now()});
+        sessionStorage.setItem(k,raw);
+        localStorage.setItem(owned(),raw);
+      }
+    } else {
+      localStorage.removeItem(k+'.keep');
+      if (data?.copy === owned()) {
+        sessionStorage.setItem(k,JSON.stringify({...data,copy:null}));
+        localStorage.removeItem(owned());
+      }
+      toast('Device backup off. Discard any remaining device copies separately.');
+    }
     btn.textContent = keep ? 'Use tab only' : 'Keep on this device';
     cueBanner();
   };
@@ -665,6 +699,20 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       if (!storeCue(true)) throw Error('Browser storage unavailable. Copy the text or save the subtitle first.');
       closeDialog(true);
       toast(persist() ? 'Draft kept on this device.' : 'Subtitle kept in this tab. It is still outside the review.');
+    },
+    copyDraft: i => {
+      const item = alternatives[+i];
+      if (!item || localStorage.getItem(item.key)!==item.raw) throw Error('This draft changed in another tab.');
+      if (unfinished()) throw Error('Save or discard the current tab draft before copying another.');
+      sessionStorage.setItem(keyFor(),JSON.stringify({...item.value,copy:null}));
+      handlers.restoreCue();
+    },
+    discardDraft: i => {
+      const item = alternatives[+i];
+      if (!item || !confirm('Discard this device copy? The other tab can still keep its own text.')) return;
+      if (localStorage.getItem(item.key)!==item.raw) throw Error('This draft changed in another tab.');
+      localStorage.removeItem(item.key);
+      cueBanner();
     },
     restoreCue: () => {
       const saved = unfinished();

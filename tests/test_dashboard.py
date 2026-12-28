@@ -198,6 +198,24 @@ class Detail(TestCase):
         ):
             return detail.assess("source", clock, 0, len(extra), "render", (32, 32), [])
 
+    def test_source_aware_temporal_flags(self):
+        def flags(src, out):
+            def frames(levels):
+                return [bytes([v])*1024 for v in levels]
+            clock = dict(firstPTS=0,timebase=[1,1000],fps=[25,1])
+            with patch.object(detail,"decoding",side_effect=[
+                nullcontext(frames(src)),nullcontext(frames(out))
+            ]):
+                report = detail.assess("before",clock,0,len(src),"after",(32,32),[])
+            return {r["kind"]:r["frame"] for r in report["alerts"]}
+
+        self.assertFalse(flags([0,0,0,255,255],[0,0,0,255,255]))
+        self.assertEqual(flags([50,80,110],[50,50,50])["possible freeze"],1)
+        changed = flags([80,80,80],[80,0,80])
+        self.assertEqual(changed["new black frame"],1)
+        self.assertEqual(changed["luma jump"],1)
+        self.assertEqual(changed["new clipped levels"],1)
+
     def test_same_rounded_score_still_identifies_worst_frame(self):
         report = self.assess([0, 20, 5])
         self.assertEqual(report["worst"][0]["frame"], 1)

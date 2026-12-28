@@ -151,6 +151,26 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
       [4400, 5800],
     ],
   );
+  await p.getByText('Draft recovery',{exact:true}).click();
+  await click('Keep on this device');
+  await p.locator('button.cue').first().click();
+  await p.locator('dialog [name=en]').fill('Draft A');
+  await click('Keep draft');
+  const secondTab = await p.context().newPage();
+  await secondTab.goto(p.url());
+  await secondTab.getByRole('button',{name:'Recover copy',exact:true}).click();
+  assert.equal(await secondTab.locator('dialog [name=en]').inputValue(),'Draft A');
+  await secondTab.locator('dialog [name=en]').fill('Draft B');
+  await secondTab.getByRole('button',{name:'Keep draft',exact:true}).click();
+  await secondTab.close();
+  await p.bringToFront();
+  await p.getByText(/Device draft .*Draft B/).waitFor();
+  await click('Recover draft');
+  assert.equal(await p.locator('dialog [name=en]').inputValue(),'Draft A');
+  await click('Keep draft');
+  await click('Discard copy');
+  await click('Discard');
+  await click('Use tab only');
   await click('History');
   await p.locator('[data-form=savePoint] input').fill('Before timing');
   await click('Save checkpoint');
