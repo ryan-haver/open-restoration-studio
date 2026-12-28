@@ -50,7 +50,11 @@ def cue(row, a, b, uid):
     spoken = text(row.get("source", ""), 800, blank=True, lines=True)
     en = clean(row.get("en", ""), blank=True)
     require(en or spoken, "Add source or English text before saving the cue.")
+    accessibility = clean(row.get("sdh", ""), 240, blank=True)
+    position = one(row.get("position", "auto"), ("auto", "top", "bottom"))
     return {
+        **({"sdh": accessibility} if accessibility else {}),
+        **({"position": position} if position != "auto" else {}),
         "id": uid,
         "in": a,
         "out": b,

@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import { captions } from '../desk/web/timing.js';
+const sdh = [{en:'Ready?',in:0,out:2000,sdh:'[Bell]',speaker:'Private actor',position:'top'}];
+assert.match(captions(sdh,'sdh','en',false), / line:10%\n\[Bell\]\nReady\?/);
+assert.doesNotMatch(captions(sdh,'vtt','en',false), /Bell|actor|line:/);
+assert.doesNotMatch(captions(sdh,'sdh','en',false), /actor/);
+assert.throws(()=>captions([{...sdh[0],en:'One\nTwo'}],'sdh','en',false));
+assert.throws(()=>captions([{...sdh[0],out:100}],'sdh','en',false));
+assert.throws(()=>captions(sdh,'sdh','source',false));
 import { parseSidecar, compareTrack } from '../desk/web/parallel.js';
 const clock = {lead:400, end:5000};
 const draft = {cues:[]};

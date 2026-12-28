@@ -76,6 +76,8 @@ export function captions(rows, format, column, signs) {
   if (signs) rows = rows.filter((r) => r.kind === 'sign');
   if (!rows.length) throw Error('No matching cues.');
   const xml = format === 'ttml';
+  const accessible = format === 'sdh';
+  if (accessible && column !== 'en') throw Error('Choose English for the accessible WebVTT draft.');
   const parts = rows.map((r, i) => {
     const text = r[column]?.trim();
     if (!text || /\n\s*\n|[\x00-\x08\x0b-\x1f]/.test(text))
@@ -83,9 +85,21 @@ export function captions(rows, format, column, signs) {
     const a = clock(r.in),
       b = clock(r.out);
     if (r.out >= 86400000) throw Error('Choose an episode shorter than 24 hours.');
+    const label = accessible && r.sdh ? r.sdh + '\n' : '';
+    const placement = accessible ? { top: ' line:10%', bottom: ' line:80%' }[r.position] || '' : '';
+    const words = label + text;
+    if (
+      accessible &&
+      (words.split('\n').length > 2 ||
+        words.split('\n').some((line) => [...line].length > 42) ||
+        [...words.replaceAll('\n', '')].length * 1000 > 20 * (r.out - r.in))
+    )
+      throw Error(
+        `Review accessible cue ${i + 1}. Allow two lines, 42 characters per line and 20 characters per second.`,
+      );
     return xml
       ? `<p begin="${a}" end="${b}">${escape(text).replaceAll('\n', '<br/>')}</p>`
-      : `${a} --> ${b}\n${escape(text)}`;
+      : `${a} --> ${b}${placement}\n${escape(words)}`;
   });
   return xml
     ? `<?xml version="1.0" encoding="UTF-8"?>\n<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="${column === 'en' ? 'en' : 'und'}"><body><div xml:space="preserve">${parts.join('')}</div></body></tt>\n`
@@ -107,8 +121,13 @@ export const timingTools = () =>
     'captions',
     select('Wording', 'column', { en: 'English', source: 'Source' }, 'en') +
       select('Included lines', 'rows', { all: 'All', signs: 'Signs only' }, 'all') +
-      select('Caption format', 'format', { vtt: 'WebVTT', ttml: 'TTML' }, 'vtt') +
-      '<small>Working copy only. Plain text and timing, without styling or release approval.</small>' +
+      select(
+        'Caption format',
+        'format',
+        { vtt: 'WebVTT', ttml: 'TTML', sdh: 'Accessible WebVTT · English' },
+        'vtt',
+      ) +
+      '<small>Working copy only. The accessible draft includes your public sound labels and placement. Check every cue before distribution.</small>' +
       submit('Download draft', ''),
   ) +
   '</details>';
@@ -177,7 +196,7 @@ export function initTiming(handlers, forms, change) {
   forms.captions = (p) => {
     const e = state.ep;
     download(
-      `draft-${e.id}-r${e.rev}-${p.column}-${p.rows}.${p.format}`,
+      `draft-${e.id}-r${e.rev}-${p.column}-${p.rows}.${p.format === 'sdh' ? 'sdh.vtt' : p.format}`,
       captions(e.draft.cues, p.format, p.column, p.rows === 'signs'),
     );
   };

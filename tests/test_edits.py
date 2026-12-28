@@ -237,6 +237,21 @@ class Edits(unittest.TestCase):
         self.assertIsNone(recent[-1]["project"])
         self.assertTrue(all(x["project"] for x in recent[:-1]))
 
+    def test_public_labels_are_separate_from_main_dialogue(self):
+        from desk.language import cue, srt, output_ass
+
+        base = cue(dict(en="Ready?"), 0, 2000, "id")
+        self.assertNotIn("sdh", base)
+        self.assertNotIn("position", base)
+        row = cue(dict(base, sdh="[Bell]", position="top"), 0, 2000, "id")
+        self.assertEqual(row["sdh"], "[Bell]")
+        self.assertEqual(row["position"], "top")
+        self.assertNotIn("Bell", srt([row]))
+        self.assertNotIn("Bell", output_ass([row], [4, 3]))
+        for bad in ({"sdh": "{tag}"}, {"position": "unknown"}):
+            with self.assertRaises(Problem):
+                cue(base | bad, 0, 2000, "id")
+
     def test_project_forecast(self):
         from desk import notes
         from desk.core import code, encode

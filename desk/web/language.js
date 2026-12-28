@@ -414,6 +414,8 @@ function readRow(p) {
     meaning: p.meaning,
     kind: p.kind,
     direction: p.direction,
+    ...(p.sdh ? {sdh:p.sdh} : {}),
+    ...(p.position && p.position !== 'auto' ? {position:p.position} : {}),
     dub: p.dub,
     en: p.en,
     uncertain: !!p.uncertain,
@@ -467,6 +469,10 @@ function editor(id, alt, caption = '') {
  <datalist id="speakers">${[...new Set(rows.map((x) => x.speaker).filter(Boolean))].map((s) => `<option value="${h(s)}"></option>`).join('')}</datalist>
  <details><summary>Source, meaning & performance</summary><div class="stack small">${row?.source ? '' : multi('Source wording', 'source', '', 800)}${multi('Meaning and translation decision', 'meaning', row?.meaning)}
  ${multi('Dub line · defaults to English', 'dub', row?.dub)}${multi('Direction and pronunciation', 'direction', row?.direction)}</div></details>` +
+        '<details><summary>Accessible WebVTT draft</summary><small>Review the caption in a player for collisions. These additions only appear in the accessible draft.</small>' +
+        multi('Public speaker label or sound description, including brackets', 'sdh', row?.sdh, 240) +
+        select('Draft placement', 'position', {auto:'Player default',top:'Upper area',bottom:'Lower area'},row?.position || 'auto') +
+        '</details>' +
         check('Wording or timing still needs bilingual review', 'uncertain', row?.uncertain) +
         (flags ? `<small class="warn">Last check · ${h(flags.warnings.join(' · '))}</small>` : '') +
         (id
@@ -835,6 +841,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
           id: '',
           in: mid,
           en: r.en.slice(where),
+          sdh: '',
           uncertain: true,
           source: '',
           dub: '',
@@ -847,11 +854,12 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
         n = source()[source().findIndex((x) => x.id === id) + 1];
       if (!n || n.kind !== r.kind || n.speaker !== r.speaker)
         throw Error('Only merge adjacent lines of the same speaker and type.');
+      if ((r.position || 'auto') !== (n.position || 'auto')) throw Error('Match the accessible draft placement before merging.');
       if (!confirm('Combine both lines for review?')) return;
       const combined = { ...r, out: n.out, uncertain: true };
       // Split cues share a direction. Keep it once on rejoin, while preserving
       // every word of a repeated performance and any distinct directions.
-      for (const k of ['en', 'source', 'meaning', 'direction', 'dub']) {
+      for (const k of ['en', 'source', 'meaning', 'direction', 'dub', 'sdh']) {
         if (k === 'direction' && r[k] === n[k]) continue;
         combined[k] = [r[k], n[k]].filter(Boolean).join('\n');
       }
