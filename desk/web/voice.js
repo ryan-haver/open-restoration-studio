@@ -18,6 +18,7 @@ import {
   clock,
   facts,
 } from './ui.js';
+import { direction, rehearse, stopRehearsal } from './adr.js';
 import { sessions, sessionSheet } from './sessions.js';
 import { loadRecovery, initCapture, capturing } from './capture.js';
 const spoken = (e) => e.draft.cues.filter((x) => ['dialogue', 'narration'].includes(x.kind));
@@ -338,10 +339,11 @@ export function voice(e) {
  <div class="split">${button('Recording sessions', 'sessions', '', 'tight')}${session !== null ? button('All characters', 'allActors', '', 'plain tight') : ''}</div>
  ${session !== null ? `<small>${h(session || 'Unassigned')} · ${queue.filter((x) => d.selected[x.id]).length} / ${queue.length} selected</small>` : ''}
  ${select('Spoken line', 'linePicker', Object.fromEntries(lines.map((x, i) => [x.id, (d.selected[x.id] ? '✓ ' : '') + (i + 1) + ' · ' + (x.speaker || 'Unassigned') + ' · ' + (x.dub || x.en).slice(0, 64)]).filter((_, i) => session === null || lines[i].speaker === session)), focus)}
- <video id="actorVideo" controls preload="metadata" src="${file('render', 'review.mp4')}" aria-label="Reference and picture for performance"></video>
+ <div id="actorScreen" class="stack"><video id="actorVideo" controls preload="metadata" src="${file('render', 'review.mp4')}" aria-label="Reference and picture for performance"></video>
  <div class="split"><strong>${h(row.speaker || 'Assign a speaker')}</strong>${button(clock(row.in) + ' – ' + clock(row.out), 'playLine', '', 'plain tight')}</div>
+ ${direction()}
  <p class="script-line">${h(row.dub || row.en)}</p>${row.direction ? `<small>${h(row.direction)}</small>` : ''}
- <div class="actions">${row.speaker ? button(member ? 'Change performer' : 'Cast performer', 'cast', focus, member ? '' : 'primary') : link('Assign speaker in English', next(e, 'english'))}
+ </div><div class="actions">${row.speaker ? button(member ? 'Change performer' : 'Cast performer', 'cast', focus, member ? '' : 'primary') : link('Assign speaker in English', next(e, 'english'))}
  ${have === lines.length ? button('Open mix', 'soundTab', 'mix', 'primary') : queue.some((r) => !d.selected[r.id]) ? button('Next missing', 'nextMissing', '', 'plain tight') : button('Next character', 'nextActor', '', 'tight')}</div></section>
  </div><div class="stack">
  ${recording(e, row, member)}
@@ -440,7 +442,11 @@ export function initVoice(ctx) {
     },
     hearLine: hear,
     stopAudition: () => playbackCleanup(),
+    rehearse: () => rehearse(line()),
+    stopRehearsal,
+    actorScreen: () => document.fullscreenElement ? document.exitFullscreen() : $('#actorScreen').requestFullscreen(),
     playLine: async () => {
+      stopRehearsal();
       const v = $('#actorVideo'),
         r = line();
       v.currentTime = Math.max(0, r.in / 1000 - 0.4);

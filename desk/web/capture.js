@@ -1,3 +1,4 @@
+import { roll, cueIndicator, stopRehearsal } from './adr.js';
 // Private, origin-bound recovery until the server accepts the original WAV.
 // A browser copy is a safety net only. Production always uses a hashed server asset.
 import { $, state, h, button, showError, toast, running } from './ui.js';
@@ -120,6 +121,7 @@ function disable(yes) {
 }
 function release(m) {
   clearTimeout(m.limit);
+  if ($('#streamer')) $('#streamer').hidden = true;
   clearInterval(m.timer);
   if (m.node) {
     m.node.port.onmessage = null;
@@ -143,6 +145,8 @@ async function start(id) {
   const row = state.ep.draft.cues.find((x) => x.id === id);
   if (!row || state.ep.draft.cast[row.speaker]?.kind !== 'actor')
     throw Error('Choose an approved actor for this line.');
+  stopRehearsal();
+  const bounds = roll(row);
   const m = { owner: slot(), v: $('#actorVideo'), buffers: [], count: 0, row };
   active = m;
   disable(true);
@@ -175,12 +179,20 @@ async function start(id) {
     m.timer = setInterval(() => {
       if ($('#voiceDuration'))
         $('#voiceDuration').textContent = 'Recording · ' + (m.count / 48000).toFixed(1) + ' s';
+      if (m.v && !m.v.seeking) {
+        const ms = m.v.currentTime*1000;
+        cueIndicator(row,bounds.start,ms);
+        if (bounds.punch && (ms >= bounds.end || m.v.ended)) {
+          finish().catch(showError);
+          return;
+        }
+      }
       if (m.count >= 119 * 48000) finish().catch(showError);
     }, 120);
     m.limit = setTimeout(() => finish().catch(showError), 120000);
     if (m.v) {
       m.v.muted = true;
-      m.v.currentTime = Math.max(0, row.in / 1000 - 1);
+      m.v.currentTime = bounds.start / 1000;
       m.v.play().catch(() => {});
     }
   } catch (err) {

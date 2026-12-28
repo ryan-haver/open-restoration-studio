@@ -25,6 +25,11 @@ module.exports = async ({ p, base, root, events, sizes, click, show }) => {
   await click('All characters');
   await p.locator('[data-act=allActors]').waitFor({state:'detached'});
   events.push('recording session sheet, performer permissions and character navigation');
+  await p.getByText('Actor rehearsal', {exact:true}).click();
+  await click('Rehearse line');
+  await show('#streamer');
+  await click('Stop rehearsal');
+  assert(await p.locator('#streamer').isHidden());
   await p.locator('#allowMic').check();
   const upload = '**/upload?role=take**';
   let aborted = 0;
