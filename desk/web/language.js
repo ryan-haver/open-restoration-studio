@@ -254,7 +254,6 @@ function player() {
     v.presented = f;
     const ms = at(e, f);
     draw(ms);
-    compare(f);
     $('#time').textContent = clock(ms) + ' · ' + (f + 1) + ' / ' + c.frames;
     let a = 0,
       b = rows.length;
@@ -270,6 +269,7 @@ function player() {
       $(`.cue-row[data-n="${k}"]`)?.classList.add('current');
       selected = k;
     }
+    compare(f);
   }
   let frame;
   const onFrame = (_, meta) => {

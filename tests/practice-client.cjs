@@ -130,6 +130,15 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal(await p.locator('#waveform').getAttribute('data-keys'),'asd');
   await p.locator('[name=layout]').selectOption('auto');
   await sizes('comparison');
+  const [mirror] = await Promise.all([p.waitForEvent('popup'),click('Open comparison window')]);
+  await mirror.waitForSelector('canvas');
+  await p.bringToFront();
+  await seek(1.2,'00:00:01.200');
+  await mirror.getByText(/00:00:01.200/).waitFor();
+  await mirror.close();
+  await p.bringToFront();
+  await p.getByRole('button',{name:'Open comparison window'}).waitFor();
+  await seek(2.4,'00:00:02.400');
   await p.locator('#waveform').press('a');
   await p.waitForFunction(()=>document.querySelector('#timeline').currentTime<2.3);
   await p.locator('#waveform').press('s');
@@ -260,6 +269,9 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.match(await p.locator('#marks').textContent(), /00:00:03.000/);
   await line.locator('[name=en]').fill('The square moves right.');
   await line.locator('[name=speaker]').fill('Guide');
+  await line.getByText('Accessible WebVTT draft',{exact:true}).click();
+  await line.locator('[name=sdh]').fill('[Tap]');
+  await line.locator('[name=position]').selectOption('top');
   await sizes('cue-editor');
   await click('Save & next');
   await p.waitForFunction(() => document.querySelector('dialog[open] input[name=start]')?.value === '4400');
@@ -292,6 +304,14 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   events.push(
     'combined subtitle filters, overlap guard, draft playback, save and advance skips hidden cue, close stops preview',
   );
+  assert.equal((await episode()).draft.cues[0].sdh,'[Tap]');
+  await p.getByText('Timing & draft exports').click();
+  await p.locator('[data-form=captions] [name=format]').selectOption('sdh');
+  const [access] = await Promise.all([p.waitForEvent('download'),click('Download draft')]);
+  const track = require('node:fs').readFileSync(await access.path(),'utf8');
+  assert.match(track,/line:10%\n\[Tap\]\nThe square moves right\./);
+  assert(!track.includes('Guide'));
+  await p.getByText('Timing & draft exports').click();
   await click('Prepare English review');
   await show('[data-form=signLanguage]');
   await p.getByLabel('Bilingual reviewer').fill('Practice test');

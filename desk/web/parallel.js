@@ -133,6 +133,10 @@ export function initTracks(handlers, forms, change) {
     if (state.ep !== e) throw Error('Reload this edition before comparing.');
     const result = compareTrack(e, track, mode);
     const speech = mode === 'speech';
+    const flags = speech ? e.results.transcript.review || [] : [];
+    const warnings = flags.length ? '<details open><summary>Speech ranges to review · '+flags.length+
+      '</summary><div class="cues">'+flags.map(([a,b,reason]) =>
+      '<p>'+clock(a)+' – '+clock(b)+' · '+h(reason)+'</p>').join('')+'</div></details>' : '';
     const rows = result.changes.map(
       ({ n, old, next }) =>
         '<article><strong>#' +
@@ -153,11 +157,9 @@ export function initTracks(handlers, forms, change) {
         ' changes. ' +
         (speech
           ? result.skipped +
-            ' skipped. Only unique verbatim dialogue or narration is matched. ' +
-            (e.results.transcript.review || []).length +
-            ' flagged speech ranges. Check these in Local drafts. '
+            ' skipped. Only unique verbatim dialogue or narration is matched. '
           : '') +
-        'Changed cues require review. Recheck dependent takes, mix and delivery.</p><div class="cues">' +
+        'Changed cues require review. Recheck dependent takes, mix and delivery.</p>' + warnings + '<div class="cues">' +
         rows.join('') +
         '</div>' +
         (rows.length ? button('Apply to working draft', 'acceptTrack') : ''),

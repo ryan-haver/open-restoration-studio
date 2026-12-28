@@ -21,7 +21,7 @@ export const monitor = () => `<details id="monitor" class="stack">
  <canvas id="scopePlot" width="512" height="180" hidden aria-label="Selected treatment scope"></canvas>
  <small id="levels"></small>
  <small>Decoded review tiles in browser RGB. Check native files for fine detail, color and clipping.</small>
- <div class="actions">${button('Full screen', 'largePreview') + button('Detach video', 'detachVideo')}</div>
+ <div class="actions">${button('Full screen', 'largePreview') + button('Detach video', 'detachVideo') + button('Open comparison window', 'secondScreen')}</div>
  <div class="actions">${button('Set range start', 'loopStart') + button('Set range end', 'loopEnd') + button('Play loop', 'playLoop') + button('Stop loop', 'stopLoop')}</div>
  <output id="bounds"></output>
  <div class="actions">${input('Marker label', 'marker', '', 'maxlength="60"') + button('Add marker', 'addMarker') + button('Save range', 'rangeMarker')}</div>
@@ -101,6 +101,58 @@ function scope(ctx, plot, levels, mode) {
   pen.globalAlpha = 1;
 }
 
+// Mirror the same decoded picture and caption. There is one clock and one audio source.
+function secondViewer(box, canvas) {
+  const child = window.open('', '_blank', 'popup,width=960,height=640');
+  if (!child) throw Error('Allow a comparison window for this site.');
+  const doc = child.document;
+  const button = box.querySelector('[data-act=secondScreen]');
+  const screen = doc.createElement('canvas');
+  const label = doc.createElement('div');
+  const position = doc.createElement('p');
+  const done = doc.createElement('button');
+  doc.title = 'Studio · Comparison';
+  doc.documentElement.lang = 'en';
+  doc.body.style.cssText = 'margin:0;background:#090d10;color:#fff;font:1rem system-ui;display:grid;grid-template-rows:minmax(0,1fr) auto auto auto;height:100dvh;text-align:center';
+  screen.style.cssText = 'object-fit:contain;width:100%;height:100%';
+  screen.setAttribute('aria-label','Comparison from the subtitle editor');
+  label.style.cssText = 'white-space:pre-wrap;font-size:clamp(1rem,3vw,2rem);overflow-wrap:anywhere';
+  done.textContent = 'Close comparison';
+  done.style.cssText = 'font:inherit;padding:.6rem';
+  doc.body.append(screen,label,position,done);
+  const context = screen.getContext('2d');
+  let active = true;
+  function close() {
+    if (!active) return;
+    active = false;
+    watch.disconnect();
+    window.removeEventListener('pagehide', close);
+    button.textContent = 'Open comparison window';
+    if (!child.closed && screen.isConnected && doc.defaultView === child) child.close();
+  }
+  const watch = new MutationObserver(() => { if (!box.isConnected) close(); });
+  watch.observe(document.body,{childList:true,subtree:true});
+  window.addEventListener('pagehide',close);
+  child.addEventListener('pagehide',close,{once:true});
+  done.onclick = close;
+  button.textContent = 'Close comparison window';
+  return {
+    close,
+    get active() { return active && !child.closed; },
+    paint() {
+      if (!this.active) return;
+      if (screen.width !== canvas.width || screen.height !== canvas.height) {
+        screen.width = canvas.width;
+        screen.height = canvas.height;
+      }
+      context.drawImage(canvas,0,0);
+      const wording = document.querySelector('#currentLine')?.textContent || '';
+      if (label.textContent !== wording) label.textContent = wording;
+      position.textContent = document.querySelector('#time')?.textContent || '';
+    },
+  };
+}
+
 export function mount(e, video, seekFrame, key) {
   const box = document.querySelector('#monitor');
   const get = (s) => box.querySelector(s);
@@ -177,8 +229,9 @@ export function mount(e, video, seekFrame, key) {
     marks = [];
   }
   info();
+  let viewer;
   const paint = () => {
-    if (!box.open || !video.videoWidth || video.readyState < 2) return;
+    if ((!box.open && !viewer?.active) || !video.videoWidth || video.readyState < 2) return;
     const a = tile(
       e.results.render.control,
       video.videoWidth,
@@ -211,6 +264,7 @@ export function mount(e, video, seekFrame, key) {
       for (let i = 0; i < img.data.length; i += 4) for (let j = 0; j < 3; j++) img.data[i + j] *= 4;
       ctx.putImageData(img, 0, 0);
     }
+    viewer?.paint();
   };
   box.ontoggle = () => {
     if (!box.open) loop = false;
@@ -244,6 +298,18 @@ export function mount(e, video, seekFrame, key) {
           else await get('.screen').requestFullscreen();
         } catch {
           toast('Full screen unavailable.');
+        }
+        break;
+      case 'secondScreen':
+        if (viewer?.active) viewer.close();
+        else {
+          try {
+            viewer = secondViewer(box, canvas);
+            paint();
+          } catch {
+            viewer?.close();
+            toast('Allow a comparison window or use full screen.');
+          }
         }
         break;
       case 'detachVideo':
@@ -299,7 +365,7 @@ export function mount(e, video, seekFrame, key) {
   };
   return (f) => {
     if (loop && !video.paused && !video.seeking && (f >= end || f < first)) restart();
-    if (!box.open || previous === f) return;
+    if ((!box.open && !viewer?.active) || previous === f) return;
     previous = f;
     paint();
   };
