@@ -19,6 +19,12 @@ def main():
     save = actions.add_parser("create", help="Use with the desk stopped")
     save.add_argument("--production-root", type=Path, required=True)
     save.add_argument("--inbox", type=Path)
+    save.add_argument(
+        "--relink",
+        action="store_true",
+        help="Find uniquely matching renamed sources in the inbox",
+    )
+    save.add_argument("--project", help="Archive one project ID for isolated restore")
     save.add_argument("--bundle", type=Path, required=True)
     check = actions.add_parser("verify")
     check.add_argument("--bundle", type=Path, required=True)
@@ -37,7 +43,13 @@ def main():
             "Choose an existing production workspace.",
         )
         with ownership(root):
-            proof = backup.create(root, (a.inbox or root / "inbox").absolute(), f)
+            proof = backup.create(
+                root,
+                (a.inbox or root / "inbox").absolute(),
+                f,
+                project=a.project,
+                relink=a.relink,
+            )
     elif a.operation == "verify":
         proof = backup.verify(f)
     else:

@@ -136,17 +136,18 @@ export function backups(b) {
   const { current: cur, recent, busy } = b.backup;
   if (!cur && !recent.length) return '';
   const top = recent[0];
-  return `<section class="panel stack small"><div class="split"><h2>Workspace backup</h2>${top ? link('Save backup', '/v1/backups/' + top.id, 'tight') : ''}</div>
+  const scope = x => x.project ? 'Project · '+(b.projects.find(p=>p.id===x.project)?.name || x.project) : 'Entire workspace';
+  return `<section class="panel stack small"><div class="split"><h2>Private backups</h2>${top ? link('Save backup', '/v1/backups/' + top.id, 'tight') : ''}</div>
  ${cur ? `<span role="status" class="${cur.failed ? 'error' : ''}">${h(cur.message)}</span>` : ''}
  ${busy ? `<progress aria-label="Backup progress" ${cur?.total ? 'max="' + cur.total + '" value="' + cur.done + '"' : ''}></progress>` : ''}
  ${
    top
-     ? `<details><summary>Latest verified copy · ${bytes(top.size)} · ${h(new Date(top.created).toLocaleString())}</summary>
+     ? `<details><summary>Latest verified copy · ${h(scope(top))} · ${bytes(top.size)} · ${h(new Date(top.created).toLocaleString())}</summary>
  ${brief('SHA-256 · check this value on the independent copy')}<code id="backupDigest">${h(top.sha256)}</code>
  ${recent
    .slice(1)
    .map((x) =>
-     link(new Date(x.created).toLocaleString() + ' · ' + bytes(x.size), '/v1/backups/' + x.id, 'plain tight'),
+     link(scope(x)+' · '+new Date(x.created).toLocaleString() + ' · ' + bytes(x.size), '/v1/backups/' + x.id, 'plain tight'),
    )
    .join('')}
  </details>`
@@ -169,6 +170,8 @@ function backup() {
         : form(
             'privateCopy',
             tip +
+              select('Backup scope','project',{'':'Entire workspace',...Object.fromEntries(b.projects.map(x=>[x.id,x.name+' · '+x.id.slice(0,8)]))},'') +
+              brief('One project restores to a separate paused workspace. Keep full workspace backups too.') +
               check('I have saved all work and can store this private copy.', 'confirmed', false, true) +
               submit('Create private backup') +
               button('Review reusable storage', 'cache', '', 'plain tight'),
@@ -355,7 +358,7 @@ export function initFlow({ handlers, forms, render, save }) {
       toast('Cleared ' + result.removed + ' reusable segments · ' + bytes(result.size));
     },
     privateCopy: async (p) => {
-      await api('backups', { confirmed: !!p.confirmed });
+      await api('backups', { confirmed: !!p.confirmed, project: p.project || null });
       closeDialog(true);
       await render();
     },

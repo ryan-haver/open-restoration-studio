@@ -144,6 +144,63 @@ class Edits(unittest.TestCase):
         with self.assertRaises(Problem):
             self.edit("restoreItem", seq=point, index=0, kind="shot", checked=True)
 
+    def test_project_backup_and_verified_relink(self):
+        from desk import backup, intake, notes
+        from desk.core import code
+        from zipfile import ZipFile
+
+        private = self.st.project(
+            dict(name="UnrelatedCase", language="Other", mode="manual")
+        )
+        other = self.st.episode(private["id"], dict(name="Private"))
+        self.st.change(
+            other["id"],
+            other["rev"],
+            "saveTerm",
+            dict(bookRev=0, source="Private term", english="X"),
+        )
+        inbox = self.root / "inbox"
+        original = inbox / "old.mp4"
+        original.write_bytes(b"original")
+        asset = intake.pick(inbox, intake.descr(original)["id"], self.key)
+        self.st.asset(self.key, self.st.get(self.key)["rev"], asset)
+        self.edit("saveTerm", bookRev=0, source="Visible", english="Y")
+        self.edit("savePoint", label="Checkpoint")
+        unrelated = self.root / "reviews" / code()
+        unrelated.mkdir()
+        (unrelated / "reviews.sqlite3").write_bytes(b"unrelated review")
+        bundle = self.root / "single.zip"
+        original.rename(inbox / "renamed.mp4")
+        options = dict(project=self.project, relink=True)
+        with self.assertRaises(Problem):
+            backup.create(self.root, inbox, bundle, project=self.project)
+        (inbox / "copy.mp4").write_bytes(b"original")
+        with self.assertRaisesRegex(Problem, "unique"):
+            backup.create(self.root, inbox, bundle, **options)
+        (inbox / "copy.mp4").write_bytes(b"different")
+        proof = backup.create(self.root, inbox, bundle, **options)
+        self.assertEqual(proof["project"], self.project)
+        with ZipFile(bundle) as z:
+            self.assertNotIn(b"UnrelatedCase", z.read("production.sqlite3"))
+            self.assertFalse(any(x.startswith("reviews/") for x in z.namelist()))
+        target = self.root / "isolated"
+        self.assertEqual(backup.restore(bundle, target, proof["sha256"])["episodes"], 1)
+        self.assertEqual((target / "inbox" / "old.mp4").read_bytes(), b"original")
+        self.assertFalse(original.exists())
+        restored = Store(target)
+        self.addCleanup(restored.close)
+        self.assertTrue(restored.paused())
+        self.assertEqual(
+            restored.view(self.key)["editHistory"]["points"][0]["label"], "Checkpoint"
+        )
+        self.assertEqual(
+            notes.book(restored, "series." + self.project)["entries"][0]["source"],
+            "Visible",
+        )
+        self.assertFalse(notes.book(restored, "series." + private["id"])["entries"])
+        with self.assertRaises(Problem):
+            restored.data("projects", private["id"])
+
     def test_project_forecast(self):
         from desk import notes
         from desk.core import code, encode

@@ -108,7 +108,7 @@ def measure(store, runner, maintenance):
         "SELECT COUNT(*) FROM decisions WHERE at>=? AND json_extract(receipt,'$._transition.revoked') IS NOT NULL",
         since,
     ).fetchone()[0]
-    backup_ages = [age(item.get("created")) for item in recent]
+    backup_ages = [age(item.get("created")) for item in recent if not item.get("project")]
     return {
         "worker_up": int(not (runner.fault or runner.stopping or runner.task.done())),
         "queue_held": int(bool(store.paused() or store.hold())),

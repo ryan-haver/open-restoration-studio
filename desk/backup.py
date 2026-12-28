@@ -115,10 +115,55 @@ def required(db):
             yield f"editions/{uid}/result.json", fingerprint(job)
 
 
-def catalog(root, inbox):
+def project_copy(db, out, project):
+    """Build a clean database from selected rows. Never copy discarded pages."""
+    from . import editorial, notes, routing, store
+
+    require(not out.exists(), "Choose a new database copy.")
+    with dbfile(db) as source, closing(sqlite3.connect(out)) as dest:
+        require(
+            source.execute(
+                "SELECT 1 FROM projects WHERE id=?", (ident(project),)
+            ).fetchone(),
+            "Select an existing project.",
+        )
+        dest.executescript(store.DDL + routing.SCHEMA + editorial.SCHEMA + notes.SCHEMA)
+        tables = {
+            r[0]
+            for r in source.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        where = {
+            "projects": "id=?",
+            "episodes": "project=?",
+            "notebooks": "scope='series.'||? OR scope IN (SELECT 'qc.'||id FROM episodes WHERE project=?)",
+        }
+        for table in ("assets", "jobs", "routes", "edit_states", "decisions"):
+            where[table] = "episode IN (SELECT id FROM episodes WHERE project=?)"
+        require(
+            tables == set(where) | {"settings"},
+            "Use a full backup for this workspace version.",
+        )
+        with dest:
+            for table, condition in where.items():
+                query = source.execute(
+                    f"SELECT * FROM {table} WHERE {condition} ORDER BY rowid",
+                    (project,) * condition.count("?"),
+                )
+                slots = ",".join("?" for _ in query.description)
+                dest.executemany(f"INSERT INTO {table} VALUES ({slots})", query)
+            dest.execute("INSERT INTO settings VALUES ('paused','1')")
+            dest.execute("INSERT INTO settings SELECT 'archive',?", (project,))
+        return {r[0] for r in dest.execute("SELECT id FROM jobs")}
+
+
+def catalog(root, inbox, *, database_copy=None, review_jobs=None, relink=False):
     files = {}
     folded = {}
-    for name, signature in required(safe(root, "production.sqlite3", file=True)):
+    for name, signature in required(
+        database_copy or safe(root, "production.sqlite3", file=True)
+    ):
         parts = clean(name)
         if name in files:
             require(
@@ -130,14 +175,34 @@ def catalog(root, inbox):
             name.casefold() not in folded, "Resolve ambiguous file names before backup."
         )
         folded[name.casefold()] = name
-        path = (
-            safe(inbox, *parts[1:], file=True)
-            if parts[0] == "inbox"
-            else safe(root, *parts, file=True)
-        )
+        if parts[0] == "inbox" and relink and not safe(inbox, *parts[1:]).exists():
+            from .intake import inventory
+
+            matches = []
+            for item in inventory(inbox):
+                if Path(item["name"]).suffix.lower() != Path(name).suffix.lower():
+                    continue
+                candidate = safe(inbox, item["name"], file=True)
+                if digest(candidate) == signature:
+                    matches.append(candidate)
+            require(
+                len(matches) == 1,
+                "Relink needs one unique, identical source of the same type in the inbox.",
+            )
+            path = matches[0]
+        else:
+            path = (
+                safe(inbox, *parts[1:], file=True)
+                if parts[0] == "inbox"
+                else safe(root, *parts, file=True)
+            )
+        if name == "production.sqlite3" and database_copy:
+            path = database_copy
         files[name] = (path, signature)
     reviews = safe(root, "reviews")
     for folder in reviews.iterdir():
+        if review_jobs is not None and folder.name not in review_jobs:
+            continue
         name = ident(folder.name)
         path = safe(root, "reviews", name, "reviews.sqlite3")
         if path.exists():
@@ -294,10 +359,13 @@ def verify(file):
             entries=len(manifest["files"]),
             size=file.stat().st_size,
             sha256=digest(file),
+            **(
+                {"project": ident(manifest["project"])} if "project" in manifest else {}
+            ),
         )
 
 
-def create(root, inbox, out, progress=None):
+def create(root, inbox, out, progress=None, project=None, *, relink=False):
     """Caller holds the writer lock and has drained the worker and pending writes."""
     root = root.absolute()
     inbox = inbox.absolute()
@@ -311,12 +379,33 @@ def create(root, inbox, out, progress=None):
         and out.suffix.lower() == ".zip",
         "Choose an unused backup ZIP in an existing folder.",
     )
-    items, budget = catalog(root, inbox)
+    if project is not None:
+        db = safe(root, "production.sqlite3", file=True)
+        estimate = db.stat().st_size + sum(
+            p.stat().st_size for p in root.glob("production.sqlite3-wal")
+        )
+        require(
+            shutil.disk_usage(out.parent).free >= estimate * 3 + FREE_RESERVE,
+            "Allow space for the isolated project database.",
+        )
+        with TemporaryDirectory(dir=out.parent, prefix=".project-") as tmp:
+            copy = Path(tmp) / "production.sqlite3"
+            jobs = project_copy(db, copy, project)
+            items, budget = catalog(
+                root, inbox, database_copy=copy, review_jobs=jobs, relink=relink
+            )
+            return write_archive(out, items, budget, progress, project)
+    return write_archive(out, *catalog(root, inbox, relink=relink), progress, None)
+
+
+def write_archive(out, items, budget, progress, project):
     require(
         shutil.disk_usage(out.parent).free >= budget + FREE_RESERVE,
         "Free space for this private backup or select a larger disk.",
     )
     manifest = dict(format="restoration-studio/1", created=now(), files={})
+    if project is not None:
+        manifest["project"] = project
     with TemporaryDirectory(dir=out.parent, prefix=".studio-") as tmp:
         stage = Path(tmp) / "snapshot.partial"
         with zipfile.ZipFile(stage, "x", allowZip64=True) as z:

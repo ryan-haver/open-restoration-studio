@@ -53,6 +53,7 @@ class Maintenance:
                             entries=doc["entries"],
                             size=doc["size"],
                             sha256=doc["sha256"],
+                            project=doc.get("project"),
                         )
                     )
             except (OSError, ValueError, TypeError, KeyError):
@@ -68,7 +69,7 @@ class Maintenance:
             else "Copying workspace and source media",
         )
 
-    async def run(self, key):
+    async def run(self, key, project=None):
         loop = asyncio.get_running_loop()
 
         def notify(i, total):
@@ -81,6 +82,7 @@ class Maintenance:
                 self.inbox,
                 safe(self.target, key + ".zip"),
                 notify,
+                project,
             )
             record(safe(self.target, key + ".json"), receipt)
             operations.event("backup_verified", trace=key, size=receipt["size"])
@@ -159,9 +161,14 @@ class Maintenance:
                 ).fetchone(),
                 "Pause the queue and let current work finish before backup.",
             )
+            project = p.get("project")
+            if project is not None:
+                st.data("projects", project)
             key = code()
             self.state = dict(message="Measuring private workspace")
-            self.task = asyncio.create_task(self.run(key), name="Studio private backup")
+            self.task = asyncio.create_task(
+                self.run(key, project), name="Studio private backup"
+            )
             return web.json_response(dict(id=key), status=202)
 
         @routes.get("/v1/backups/{id}")
@@ -190,7 +197,9 @@ class Maintenance:
                 "Choose one to 40 distinct programs from the configured inbox.",
             )
             titles = p.get("titles")
-            require(titles is None or len(ids) == 1, "Choose one disc to map DVD titles.")
+            require(
+                titles is None or len(ids) == 1, "Choose one disc to map DVD titles."
+            )
             if upload.locked():
                 raise Conflict("Finish the other transfer first.")
             added = []
