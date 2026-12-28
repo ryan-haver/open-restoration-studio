@@ -272,7 +272,7 @@ def assess(ref, clock, a, b, seg, source_size, areas):
                 rw, rh = r["w"], r["h"]
                 err = delta[y0 : y0 + rh, x0 : x0 + rw]
                 if region.get("polygon") or region.get("ellipse"):
-                    inside = np.asarray(silhouette(region, rw, rh)) > 0
+                    inside = np.asarray(silhouette(r if "polygon" in r else region, rw, rh)) > 0
                     err = err[inside]
                 flag(j, float(err.mean()) / 255, i, x0, y0, rw, rh, "protected detail")
             scanned += 1

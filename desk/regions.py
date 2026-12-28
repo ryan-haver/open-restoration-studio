@@ -81,11 +81,12 @@ def mask(areas, frame, source, target):
     w, h = target
     result = Image.new("L", target)
     for region in areas:
-        x, y, x2, y2 = edges(at(region, frame))
+        geometry = at(region, frame)
+        x, y, x2, y2 = edges(geometry)
         left, top = x * w // sw, y * h // sh
         right = (x2 * w + sw - 1) // sw
         bottom = (y2 * h + sh - 1) // sh
-        layer = silhouette(region, right - left, bottom - top)
+        layer = silhouette(geometry if 'polygon' in geometry else region, right - left, bottom - top)
         feather = region.get("feather", 0)
         if feather:
             # Pad only a local crop. Hold the full requested source contribution
@@ -117,6 +118,11 @@ def track(raw, w, h, a, b):
         for key in keys:
             coords = box(key, w, h)
             previous = number(key.get("frame"), previous + 1, b - 1)
+            if "polygon" in key:
+                require(type(raw.get("polygon")) is list, "Set a polygon before keying its shape.")
+                coords["polygon"] = outline(key["polygon"], w, h)
+                require(len(coords["polygon"]) == len(raw["polygon"]),
+                        "Keep the same number and order of vertices at every key.")
             result.setdefault("keys", []).append(dict(frame=previous, **coords))
     if "retain" in raw:
         result["retain"] = number(raw["retain"], 1, 100)
@@ -139,6 +145,29 @@ def edges(r):
     return (r["x"], r["y"], r["x"] + r["w"], r["y"] + r["h"])
 
 
+def vertices(region, key):
+    points = key.get("polygon", region["polygon"])
+    xmax = max(x for x, _ in points)
+    ymax = max(y for _, y in points)
+    return [(key["x"] + (2*x*(key["w"]-1)+xmax)//(2*xmax),
+             key["y"] + (2*y*(key["h"]-1)+ymax)//(2*ymax)) for x,y in points]
+
+
+def deform(region, left, right, frame):
+    """Interpolate corresponding source vertices and derive a tight bounding box."""
+    span = right["frame"] - left["frame"]
+    elapsed = frame - left["frame"]
+    points = [
+        [(2*(a*span+(b-a)*elapsed)+span)//(2*span)
+         for a,b in zip(start, stop, strict=True)]
+        for start,stop in zip(vertices(region,left),vertices(region,right),strict=True)
+    ]
+    x, y = map(min, zip(*points, strict=True))
+    w, h = max(u for u, _ in points)-x+1, max(v for _, v in points)-y+1
+    local = [[u-x,v-y] for u,v in points]
+    return dict(x=x,y=y,w=w,h=h,polygon=outline(local,w,h))
+
+
 def at(r, frame):
     keys = r.get("keys")
     if not keys:
@@ -147,6 +176,8 @@ def at(r, frame):
         return keys[0]
     for left, right in pairwise(keys):
         if frame <= right["frame"]:
+            if "polygon" in left or "polygon" in right:
+                return deform(r, left, right, frame)
             span = right["frame"] - left["frame"]
             elapsed = frame - left["frame"]
             x, y, end_x, end_y = [

@@ -99,7 +99,33 @@ function match(reference, patch, box, include) {
   return { ...best, separation: other.loss - best.loss };
 }
 
-// Local vertices stay fixed as the keyed bounding box translates and scales.
+export function verticesAt(region, box) {
+  const points = box.polygon || region.polygon;
+  const xmax = Math.max(...points.map(p=>p[0]));
+  const ymax = Math.max(...points.map(p=>p[1]));
+  return points.map(([x,y]) => [
+    box.x + Math.round(x * (box.w - 1) / xmax),
+    box.y + Math.round(y * (box.h - 1) / ymax),
+  ]);
+}
+
+export function regionAt(r, frame) {
+  if (!r.keys?.length) return r;
+  const next = r.keys.findIndex(k => k.frame >= frame);
+  if (next <= 0) return r.keys.at(next);
+  const a = r.keys[next-1], b = r.keys[next];
+  const lerp = (l,r) => Math.round(l + (r-l)*(frame-a.frame)/(b.frame-a.frame));
+  if (a.polygon || b.polygon) {
+    const end = verticesAt(r,b);
+    const points = verticesAt(r,a).map((p,i)=>p.map((n,j)=>lerp(n,end[i][j])));
+    const xs = points.map(p=>p[0]), ys = points.map(p=>p[1]);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w:Math.max(...xs)-x+1, h:Math.max(...ys)-y+1,
+      polygon:points.map(([u,v])=>[u-x,v-y]) };
+  }
+  const x = lerp(a.x,b.x), y = lerp(a.y,b.y);
+  return {x,y,w:lerp(a.x+a.w,b.x+b.w)-x,h:lerp(a.y+a.h,b.y+b.h)-y};
+}
 export function polygonInput(value, width, height) {
   const tokens = value.trim() ? value.trim().split(/\s+/) : [];
   if (!tokens.length) return null;
@@ -154,7 +180,7 @@ export async function trackForward(region, shot, cuts, read) {
   const stopped = (stop) => ({ previous, keys, scores, stop });
   if (Math.min(box.w, box.h) < 8 || Math.max(box.w, box.h) > 512)
     return stopped('Select a detail between 8 and 512 pixels on each side.');
-  const include = interior(region, box);
+  const include = interior(box.polygon ? box : region, box);
   let anchor, last;
   while (true) {
     const frame = box.frame + 1;
@@ -171,6 +197,7 @@ export async function trackForward(region, shot, cuts, read) {
     const found = match(last, patch, box, include);
     if (found.stop) return stopped(found.stop + ' at frame ' + frame + '.');
     const next = { frame, x: found.x, y: found.y, w: box.w, h: box.h };
+    if (box.polygon) next.polygon = box.polygon;
     const values = template(patch, next, include);
     if (!textured(values) || error(anchor, values) > 22)
       return stopped('Lost the original detail at frame ' + frame + '.');

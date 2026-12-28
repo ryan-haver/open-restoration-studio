@@ -373,6 +373,25 @@ const run = async () => {
     await p.getByText(/Face · 23, 0/).waitFor();
     assert.equal(await shotDirty(), null);
     assert(await saveShots.isDisabled());
+    await p.locator('[name=shape]').selectOption('polygon');
+    await p.locator('[name=vertices]').fill('10,10 24,10 10,24');
+    await pending.getByRole('button', {name:'Protect region'}).click();
+    await click('+1 frame');
+    await click('+1 frame');
+    await p.locator('[name=targetRegion]').selectOption('r1');
+    await p.locator('[name=deform]').check();
+    assert.equal(await p.locator('[name=vertices]').inputValue(),'10,10 24,10 10,24');
+    await p.locator('[name=vertices]').fill('10,10 24,10 20,24');
+    await pending.getByRole('button', {name:'Protect region'}).click();
+    await click('−1 frame');
+    await p.locator('[name=targetRegion]').selectOption('r1');
+    await p.locator('[name=deform]').check();
+    assert.equal(await p.locator('[name=vertices]').inputValue(),'10,10 24,10 15,24');
+    await pending.getByRole('button', {name:'Clear box'}).click();
+    await p.locator('[data-act=unprotect]').nth(1).click();
+    await click('−1 frame');
+    assert.equal(await shotDirty(), null);
+    events.push('keyed polygon midpoint and removal');
     // Supply a moving textured square followed by an occlusion. The actual
     // reference and the saved protection must survive both review and discard.
     const samples = await p.evaluate(() => {

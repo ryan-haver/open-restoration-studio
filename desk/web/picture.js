@@ -1,4 +1,4 @@
-import { polygonInput, polygonError, readPatch, trackForward, usedKeys } from './tracking.js';
+import { regionAt, verticesAt, polygonInput, polygonError, readPatch, trackForward, usedKeys } from './tracking.js';
 import { checklist, complete, initInspection } from './inspection.js';
 import {
   $,
@@ -211,6 +211,7 @@ function edited() {
 }
 function shapeSvg(region, box, preview = false) {
   const { x, y, w, h } = box;
+  if (box.polygon) region = box;
   const style = preview
     ? 'fill="#ffbc6a33" stroke="#f7c384"'
     : 'fill="#27ae7c40" stroke="#8cffe3"';
@@ -233,7 +234,9 @@ function shapeSvg(region, box, preview = false) {
 function draftShape(f) {
   const adding = f.targetRegion.value === 'new';
   const region = adding ? null : shot().areas[Number(f.targetRegion.value.slice(1))];
-  const polygon = adding && f.shape.value === 'polygon';
+  $('#keyShape').hidden = !region?.polygon;
+  f.deform.disabled = !region?.polygon;
+  const polygon = adding ? f.shape.value === 'polygon' : !!region?.polygon && f.deform.checked;
   $('#outlineFields').hidden = !polygon;
   f.shape.disabled = !adding;
   f.vertices.disabled = !polygon;
@@ -245,7 +248,7 @@ function draftShape(f) {
     return points;
   }
   const dims = Object.fromEntries(fields.map(k => [k, Math.max(0, Number(f[k].value) || 0)]));
-  if (region?.polygon) dims.polygon = region.polygon;
+  if (region?.polygon) dims.polygon = regionAt(region, pos).polygon || region.polygon;
   if (region ? region.ellipse : f.shape.value === 'ellipse') dims.ellipse = true;
   return dims;
 }
@@ -273,16 +276,6 @@ function proposeBox() {
     edited();
   }
 }
-function regionAt(r, frame) {
-  if (!r.keys?.length) return r;
-  const next = r.keys.findIndex(k => k.frame >= frame);
-  if (next <= 0) return r.keys.at(next);
-  const a = r.keys[next-1], b = r.keys[next];
-  const lerp = (l,r) => Math.round(l + (r-l)*(frame-a.frame)/(b.frame-a.frame));
-  const x = lerp(a.x,b.x), y = lerp(a.y,b.y);
-  return {x,y,w:lerp(a.x+a.w,b.x+b.w)-x,h:lerp(a.y+a.h,b.y+b.h)-y};
-}
-
 // Keep proposals out of the draft until the operator chooses a reviewed prefix.
 function trackPreview(index) {
   const item = shot();
@@ -466,7 +459,7 @@ function editor(at, initial = false, useSuggestions = false) {
  <div><h3>${scratch ? 'Repair marked scratches' : 'Keep original detail'}</h3>
  ${scratch ? '<p>Only marked areas receive the median filter. Keep the mask narrow and check nearby fine lines.</p>' : ''}<p>Drag over a face or lettering, or enter source pixel coordinates. Add a region at the start, then move to another frame and select that region to key its next position. Check interpolated motion between keys. Split at cuts first. Track from the last key to preview up to 15 forward steps. Review every estimate before saving.</p></div>
  ${form('region', select('Shape', 'shape', {box:'Rectangle', ellipse:'Ellipse', polygon:'Polygon'}, 'box') +
- `<div id="outlineFields" hidden><p>Tap 3–24 corners on the image or enter X,Y pairs like 20,8 36,14 25,28. Edit the list to move or remove a corner.</p>
+ `<div id="keyShape" hidden>${check('Adjust corners at this frame', 'deform')}<small>Keep the same number and order of corners. Inspect the frames between keys.</small></div><div id="outlineFields" hidden><p>Tap 3–24 corners on the image or enter X,Y pairs like 20,8 36,14 25,28. Edit the list to move or remove a corner.</p>
  ${input('Vertices in source pixels','vertices','','maxlength="360" disabled')}
  <small id="polygonHint" role="status"></small></div><div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', scratch ? 'Scratch' : 'Face', 'maxlength="64" required') +
  select('Motion key target', 'targetRegion', {'new':'New region', ...Object.fromEntries(item.areas.map((a,i) => ['r'+i, 'Key ' + (i+1) + ' · ' + a.label]))}, 'new') +
@@ -492,7 +485,7 @@ function editor(at, initial = false, useSuggestions = false) {
   }
   svg.onpointerdown = (ev) => {
     if (!svg.previousElementSibling.naturalWidth || !ev.isPrimary || ev.button !== 0) return;
-    if (f.targetRegion.value === 'new' && f.shape.value === 'polygon') {
+    if (!f.vertices.disabled && f.shape.value === 'polygon') {
       if (f.vertices.value.trim().split(/\s+/).length >= 24) return;
       f.vertices.value = (f.vertices.value + ' ' + point(ev).join(',')).trim();
       proposeBox();
@@ -629,7 +622,19 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
         const keys = (region.keys || [first]).filter(k => k.frame !== pos);
         if (keys.length >= 16) throw Error('Use up to 16 motion keys per region.');
         if (usedKeys(item, region) + keys.length >= 48) throw Error('Use up to 48 motion keys across one shot.');
-        keys.push({frame:pos,x:r.x,y:r.y,w:r.w,h:r.h});
+        const key = {frame:pos,x:r.x,y:r.y,w:r.w,h:r.h};
+        if (region.polygon && p.deform) {
+          const shape = polygonInput(p.vertices, w, h);
+          const error = polygonError(shape?.polygon);
+          if (error) throw Error(error);
+          if (shape.polygon.length !== region.polygon.length)
+            throw Error('Keep all ' + region.polygon.length + ' corners in the same order.');
+          Object.assign(key, shape);
+        } else if (region.polygon) {
+          const previous = regionAt(region, pos);
+          if (previous.polygon) key.polygon = previous.polygon;
+        }
+        keys.push(key);
         region.keys = keys.sort((a,b) => a.frame-b.frame);
         const { x,y,w:width,h:height } = region.keys[0];
         Object.assign(region,{x,y,w:width,h:height,retain:+p.retain,feather:+p.feather});
@@ -648,6 +653,8 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
     if (t.name === 'targetRegion' && t.value !== 'new') {
       const region = shot().areas[Number(t.value.slice(1))];
       const fields = t.form.elements;
+      fields.deform.checked = false;
+      if (region.polygon) fields.vertices.value = verticesAt(region,regionAt(region,pos)).map(p=>p.join(',')).join(' ');
       fields.retain.value = region.retain ?? 100;
       fields.feather.value = region.feather ?? 0;
       fields.shape.value = region.polygon ? 'polygon' : region.ellipse ? 'ellipse' : 'box';

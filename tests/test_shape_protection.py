@@ -26,6 +26,22 @@ class Shapes(unittest.TestCase):
     def test_polygon_input(self):
         subprocess.run(["node", Path(__file__).with_name("polygon-input.mjs")], check=True)
 
+    def test_shape_keys(self):
+        end = self.region["keys"][-1]
+        end["polygon"] = [[0,0],[31,0],[24,31]]
+        r = regions.track(self.region,96,64,0,5)
+        self.assertEqual(regions.at(r,2)["polygon"], [[0,0],[31,0],[12,31]])
+        frame = regions.mask([r],2,(96,64),(96,64))
+        self.assertEqual(frame.getpixel((36,39)),255)
+        self.assertEqual(frame.getpixel((24,39)),0)
+        self.assertEqual(regions.mask([r],4,(96,64),(96,64)).getpixel((68,39)),255)
+        end["polygon"] = [[0,0],[31,0],[31,31],[0,31]]
+        with self.assertRaises(Problem):
+            regions.track(self.region,96,64,0,5)
+        end["polygon"] = [[0,0],[0,31],[31,0]]
+        with self.assertRaises(Problem):
+            regions.at(regions.track(self.region,96,64,0,5),2)
+
     def test_shot_settings(self):
         from types import SimpleNamespace
         from desk.treatments import review_shots, repair_graph
