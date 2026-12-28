@@ -120,6 +120,23 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
       [4400, 5800],
     ],
   );
+  await click('History');
+  await p.locator('[data-form=savePoint] input').fill('Before timing');
+  await click('Save checkpoint');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  await p.getByText('Timing & draft exports').click();
+  await click('Retime selection');
+  await p.locator('[name=shift]').fill('40');
+  await click('Preview timing');
+  await click('Apply timing');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.equal((await episode()).draft.cues[0].in, 440);
+  await click('History');
+  await p.getByText('Before timing', {exact:true}).waitFor();
+  await click('Undo');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.equal((await episode()).draft.cues[0].in, 400);
+  events.push('checkpoint, timing preview, shift, undo');
   const query = p.getByRole('searchbox', { name: 'Find cues' });
   const scope = p.getByLabel('Filter cues by check');
   await scope.selectOption('speakers');

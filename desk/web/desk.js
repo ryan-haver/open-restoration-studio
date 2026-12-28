@@ -34,6 +34,7 @@ import { initDelivery } from './delivery.js';
 import { initFlow, lead } from './flow.js';
 import { guide } from './guide.js';
 import { libraryChanged, refreshSeries, initSeries } from './series.js';
+import { editTools, initEdits } from './edits.js';
 import { capturing } from './capture.js';
 let path = '',
   token = 0,
@@ -356,7 +357,7 @@ function history() {
     );
   openDialog(
     'Version history',
-    `<p>Start from an earlier verified version. Current results stay in history. Check dependent steps again.</p><div class="stack">${items.join('<hr>') || '<p>No versions yet.</p>'}</div>`,
+    `${editTools(e)}<p>Start from an earlier verified version. Current results stay in history. Check dependent steps again.</p><div class="stack">${items.join('<hr>') || '<p>No versions yet.</p>'}</div>`,
   );
 }
 const handlers = {
@@ -535,6 +536,7 @@ initVoice(hooks);
 initDelivery(hooks);
 initFlow(hooks);
 initSeries(hooks);
+initEdits(hooks, () => !!uploads);
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act]');
   if (!t) return;

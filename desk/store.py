@@ -13,6 +13,7 @@ from . import (
     dialogue,
     casting,
     routing,
+    editorial,
     master,
     inspection,
     handoff,
@@ -190,7 +191,7 @@ class Store:
             safe(root, key).mkdir(exist_ok=True)
         self.db = sqlite3.connect(safe(root, "production.sqlite3"), timeout=2)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(DDL + routing.SCHEMA)
+        self.db.executescript(DDL + routing.SCHEMA + editorial.SCHEMA)
         with self.db:
             routing.restart(self)
             interrupted = self.sql(
@@ -403,7 +404,9 @@ class Store:
     def update(self, ep, event, receipt):
         routing.changed(self, ep)
         rev = ep["rev"]
-        before = self.data("episodes", ep["id"])["signatures"].get("release")
+        prior = self.data("episodes", ep["id"])
+        editorial.remember(self, prior, ep, event)
+        before = prior["signatures"].get("release")
         after = ep["signatures"].get("release")
         transition = {"previousRevision": rev, "revision": rev+1}
         if before and before != after:
@@ -487,7 +490,9 @@ class Store:
         with self.db:
             ep = self.get(key, rev)
             results = self.results(ep)
-            if action in ("startFlow", "resumeFlow", "stopFlow"):
+            if action in editorial.ACTIONS:
+                editorial.change(self, ep, action, p)
+            elif action in ("startFlow", "resumeFlow", "stopFlow"):
                 routing.decision(self, ep, action, p)
             elif action == "delivery":
                 d = ep["draft"]
@@ -929,6 +934,7 @@ class Store:
             jobs=jobs,
             digest=master_digest(ep),
             **dialogue.view(self, ep, versions),
+            editHistory=editorial.summary(self, key),
             route=routing.status(self, key),
             planBasis=routing.basis(ep),
             goal=master.intent(ep["draft"]),

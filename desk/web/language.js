@@ -25,6 +25,7 @@ import {
 
 import { bindPreview } from './cue-preview.js';
 import { at, fc, containingFrame, adjacentBoundary, feedback, normalize, reviewIndex, scopes } from './cue-review.js';
+import { initTiming, timingTools } from './timing.js';
 import { overview } from './wave.js';
 
 export { at, fc };
@@ -179,6 +180,8 @@ export function english(e) {
  <small id="marks"></small>`
      : `<small>Enter milliseconds on the program clock. Render a picture for live spotting.</small>`
  }
+ ${cues.length ? timingTools() : ''}
+ <details><summary>Draft recovery</summary><small>On a private device you can keep unfinished subtitle text in this browser after closing the tab. Clear it before sharing the device.</small><div>${button(persist() ? 'Use tab only' : 'Keep on this device', 'persistCue')}</div></details>
  <div class="actions" id="recoveredCue" hidden></div><div class="actions">${practice ? button('Load practice subtitles', 'openSrt', e.practice.english, 'primary') : ''}${button('Add subtitle', 'cue', '', cues.length || practice ? '' : 'primary')}${button('Import SRT', 'pickSrt')}<input hidden id="subtitleFile" type="file" accept=".srt">
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? button('Add speaker notes', 'selectReview') + '<input hidden id="reviewReference" type="file" accept=".json">' : ''}</div>
  ${d.imported && d.originDraft === d.imported && !e.signatures.language && cues.length ? '<small>Have the matching review library? Choose its catalog.json to preview source text and speaker labels before editing.</small>' : ''}
@@ -316,11 +319,14 @@ export function refreshLanguage() {
   }
 }
 function keyFor(e = state.ep) {
-  return 'studio.cue.' + state.desk.workspace + '.' + e.id;
+  return 'studio.cue.' + state.desk.workspace + '.' + (state.desk.team?.id || 'solo') + '.' + e.id;
+}
+function persist() {
+  try { return localStorage.getItem(keyFor() + '.keep') === 'yes'; } catch { return false; }
 }
 function unfinished() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(keyFor()) || 'null');
+    const saved = JSON.parse((persist() ? localStorage : sessionStorage).getItem(keyFor()) || 'null');
     return saved && saved.row && typeof saved.row.en === 'string' ? saved : null;
   } catch {
     return null;
@@ -332,7 +338,7 @@ function cueBanner() {
   const data = unfinished();
   area.hidden = !data;
   if (!data) return;
-  area.innerHTML = `<small>Unfinished subtitle saved in this tab.</small>${button('Recover draft', 'restoreCue', '', 'tight')}${button('Discard', 'discardCue', '', 'plain tight')}`;
+  area.innerHTML = `<small>Unfinished subtitle saved ${persist() ? 'on this device' : 'in this tab'}.</small>${button('Recover draft', 'restoreCue', '', 'tight')}${button('Discard', 'discardCue', '', 'plain tight')}`;
 }
 function storeCue(force = false) {
   const f = $('[data-form=line]');
@@ -341,7 +347,7 @@ function storeCue(force = false) {
   const old = unfinished();
   if (old && !force && (old.row.id !== row.id || old.job !== state.ep.versions.conform)) return false;
   try {
-    sessionStorage.setItem(
+    (persist() ? localStorage : sessionStorage).setItem(
       keyFor(),
       JSON.stringify({
         row,
@@ -357,7 +363,7 @@ function storeCue(force = false) {
 }
 function clearCue() {
   try {
-    sessionStorage.removeItem(keyFor());
+    (persist() ? localStorage : sessionStorage).removeItem(keyFor());
   } catch {}
   cueBanner();
 }
@@ -603,6 +609,17 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     await render();
   };
   const change = (rows) => rep('cues', { cues: rows.sort((a, b) => a.in - b.in) });
+  initTiming(handlers, forms, change);
+  handlers.persistCue = (_, btn) => {
+    const k = keyFor(), keep = !persist(), data = unfinished();
+    const next = keep ? localStorage : sessionStorage;
+    if (data) next.setItem(k, JSON.stringify(data));
+    if (keep) localStorage.setItem(k + '.keep', 'yes');
+    else localStorage.removeItem(k + '.keep');
+    (keep ? sessionStorage : localStorage).removeItem(k);
+    btn.textContent = keep ? 'Use tab only' : 'Keep on this device';
+    cueBanner();
+  };
   const fromLine = () => readRow(Object.fromEntries(new FormData($('[data-form=line]'))));
   const source = () => state.ep.draft.cues;
   menu().addEventListener('discard', () => {
@@ -646,7 +663,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       const message =
         !same || saved.rev !== e.rev
           ? 'This episode changed. Compare with the latest wording and timing before saving.'
-          : 'Recovered from this tab. Review before saving.';
+          : 'Recovered draft. Review before saving.';
       editor(
         id,
         {

@@ -6,6 +6,25 @@ import { identity } from '../web/review.js';
 
 import { containingFrame } from '../desk/web/cue-review.js';
 
+import { retime, captions } from '../desk/web/timing.js';
+{
+  const rows = Array.from({ length: 6000 }, (_, i) => ({
+    in: 400 + i * 1000, out: 800 + i * 1000, en: 'A & <B>\n猫', source: '字', kind: i ? 'dialogue' : 'sign',
+  }));
+  const e = { draft: { cues: rows, ranges: [{ first: 24 }] },
+    results: { conform: { clock: { frames: 160000, lead: 400, end: 6400400, fps: [25, 1] } } } };
+  const p = { first: 1, last: 6000, shift: 80, scale: 100, snap: 0 };
+  assert.equal(retime(e, p).changes.length, 6000);
+  assert.equal(retime(e, { ...p, shift: 0, last: 2, snap: 40 }).cues[1].in, 1360);
+  assert.equal(retime(e, { ...p, last: 1, scale: 110 }).cues[0].out, 920);
+  assert.equal(rows[0].out, 800);
+  assert.throws(() => retime(e, { ...p, shift: -1 }));
+  assert.throws(() => retime(e, { ...p, last: 2, shift: 700 }));
+  assert.match(captions(rows, 'vtt', 'en', true), /^WEBVTT\n\n00:00:00.400 --> 00:00:00.800\nA &amp; &lt;B&gt;\n猫\n$/);
+  assert.match(captions(rows, 'ttml', 'en', true), /A &amp; &lt;B&gt;<br\/>猫/);
+  assert.match(captions(rows, 'ttml', 'source', true), />字<\/p>/);
+}
+
 const report = { rates: [], pilot: [] };
 for (const fps of [
   [25, 1],
