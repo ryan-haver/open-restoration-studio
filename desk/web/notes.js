@@ -135,10 +135,10 @@ function bindMark(e) {
   };
 }
 
-function issues(e) {
+function issues(e, from) {
   const c = e.results.conform?.clock,
     video = $('#timeline') || $('#actorVideo');
-  const f = video && c ? containingFrame(e, video.currentTime) : 0;
+  const f = from?.frame ?? (video && c ? containingFrame(e, video.currentTime) : 0);
   const rows = e.issues.entries;
   openDialog(
     'Quality review',
@@ -166,6 +166,7 @@ function issues(e) {
         (
           x,
         ) => `<details class="finding"><summary>${h(tracks[x.track])} · frame ${x.frame} · ${h(severity[x.severity])} · ${h(x.state)} · ${h(x.owner || 'Unassigned')} ${h(x.due)}</summary>
+      ${x.inspected && ![e.versions.sample,e.versions.render].includes(x.inspected) ? '<p>Earlier treatment. Compare the current edition again.</p>' : ''}
       ${x.reference !== e.versions.conform ? '<p>Earlier cut. Confirm the frame on this reference.</p>' : ''}
       ${
         x.area
@@ -199,6 +200,20 @@ function issues(e) {
       .join('')}`,
   );
   if (c) bindMark(e);
+  if (from) {
+    const form = $('[data-form=fileIssue]');
+    form.closest('details').open = true;
+    form.elements.frame.readOnly = true;
+    form.elements.note.value = from.note + ' · ';
+    form.inspected = from.job;
+    if (from.area) {
+      for (const axis of axes) form.elements['mark'+axis].value = from.area[axis];
+      $('#markBox').open = true;
+      form.loadMark();
+    }
+    form.elements.note.focus();
+    form.elements.note.dispatchEvent(new Event('input',{bubbles:true}));
+  }
   for (const f of menu().querySelectorAll('form'))
     f.oninput = () => {
       for (const other of menu().querySelectorAll('form'))
@@ -226,6 +241,7 @@ export function initNotes({ handlers, forms, render }) {
   Object.assign(handlers, {
     bible: () => bible(state.ep),
     quality: () => issues(state.ep),
+    fromInspection: from => issues(state.ep, from),
     markFrame: () => $('[data-form=fileIssue]').loadMark(),
     viewMark: (id, btn) => {
       const x = state.ep.issues.entries.find((row) => row.id === id);
@@ -277,7 +293,8 @@ export function initNotes({ handlers, forms, render }) {
     },
   });
   forms.saveTerm = (p) => send('saveTerm', p, true);
-  forms.fileIssue = (p) => {
+  forms.fileIssue = (p, form) => {
+    if (form.inspected) p.inspected = form.inspected;
     const values = axes.map((k) => p['mark' + k]);
     if (values.some(Boolean)) {
       if (!values.every(Boolean)) throw Error('Enter all four mark coordinates or clear them.');

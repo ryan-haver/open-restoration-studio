@@ -80,7 +80,7 @@ const run = async () => {
       widths.push([name, width]);
     }
   };
-  let testedRepair = false;
+  let testedRepair = false, testedFinding = false;
   const shotReport = async () => {
     const url = await p.getByRole('link', { name: 'Shot report', exact: true }).getAttribute('href');
     const response = await p.request.get(base + url);
@@ -106,6 +106,17 @@ const run = async () => {
       const finalPending = await p.locator('[name=compareShot] option').evaluateAll(
         (items) => items.filter((x) => x.textContent.includes('Unchecked')).length === 1,
       );
+      if (!testedFinding) {
+        const frame = (await p.locator('#frameStatus').textContent()).split(' ')[1];
+        await click('Send frame to QC');
+        assert.equal(await p.locator('[data-form=fileIssue] [name=frame]').inputValue(),frame);
+        assert.match(await p.locator('[data-form=fileIssue] [name=note]').inputValue(),/shot /);
+        await click('Close');
+        await click('Review shots');
+        await show('[data-form=resolveShot]');
+        testedFinding = true;
+        continue;
+      }
       if (!testedRepair && finalPending) {
         await click('Inspect detail');
         await click('Zoom in');

@@ -95,6 +95,13 @@ def edit(st, ep, action, p):
                 ),
                 severity=one(p.get("severity"), ("block", "review", "note")),
             )
+            if p.get("inspected") is not None:
+                require(
+                    p["inspected"]
+                    in (ep["versions"].get("render"), ep["versions"].get("sample")),
+                    "Review the current treatment before filing this finding.",
+                )
+                item["inspected"] = p["inspected"]
             if p.get("area") is not None:
                 ref = st.results(ep)["conform"]
                 require(

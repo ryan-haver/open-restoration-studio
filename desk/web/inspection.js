@@ -107,6 +107,7 @@ function openShot(row, at, reviewer = '', fit = true) {
       </section>
       <div class="split"><a class="btn tight" id="playShot" target="_blank" rel="noopener">Watch in motion ↗</a>
         <small>At 100% you see stored pixels. Check display shape in motion.</small>
+        ${button('Send frame to QC','frameIssue','','tight')}
         ${button('Edit this shot', 'editInspected', '', 'plain tight')}</div>
       ${earlier}${actions}
     </div>`, 'wide');
@@ -136,6 +137,7 @@ function lockstep(panes, target, size) {
   });
 }
 function updateButtons(v, ready) {
+  $('[data-act=frameIssue]').disabled = !ready;
   const left = v.frames.filter((n) => !v.visited.has(n));
   const nav = $('#markers');
   if (nav) nav.innerHTML = v.frames.map((n) => {
@@ -202,6 +204,13 @@ export function initInspection({ handlers, forms, save, render }) {
       const { e, row, q } = view;
       const start = q.rows.indexOf(row) + 1;
       openShot([...q.rows.slice(start), ...q.rows.slice(0, start)].find((r) => !done(e, r)));
+    },
+    frameIssue: () => {
+      if (state.ep !== view.e || !view.ready || !allowedToLeave()) return;
+      const flags = view.flags.filter(z => z.frame === view.at);
+      const tags = [...new Set(flags.map(z=>z.kind))].join(', ');
+      const note = view.q.kind+' · shot '+view.row.shot+(tags ? ' · '+tags : '');
+      handlers.fromInspection({frame:view.at,note,area:flags[0],job:view.q.job});
     },
     editInspected: () => {
       if (!allowedToLeave()) return;
