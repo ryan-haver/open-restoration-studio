@@ -1,6 +1,7 @@
 """Original recordings, measured dry takes, and a 48 kHz session on the file clock."""
 
 from __future__ import annotations
+from functools import lru_cache
 import math
 from pathlib import Path
 import re
@@ -306,14 +307,40 @@ def correlation(totals):
     return round(float(cross / (left*right)**0.5),5) if left and right else None
 
 
+@lru_cache(maxsize=12)
+def denoise_chain(reduction):
+    """Measure the installed filter's delay, then flush its tail before trimming it."""
+    import numpy as np
+
+    noise = f"afftdn=nr={reduction}:nf=-45"
+    raw = ff(
+        "-f", "lavfi", "-i", r"aevalsrc=if(eq(n\,480)\,0.9\,0):s=48000:d=0.2",
+        "-af", noise, "-f", "f32le", "pipe:1", timeout=15,
+        why="FFmpeg noise reduction unavailable. Set noise reduction to zero to bypass.",
+    )
+    signal = np.frombuffer(raw, dtype="<f4")
+    pulses = np.flatnonzero(np.abs(signal) > 0.5)
+    require(
+        signal.size == 9600 and pulses.size == 1 and 480 <= pulses[0] <= 5280,
+        "Cannot verify the timing of noise reduction. Set noise reduction to zero.",
+    )
+    delay = int(pulses[0]) - 480
+    if not delay:
+        return noise
+    return f"apad=pad_len={delay},{noise},atrim=start_sample={delay},asetpts=PTS-STARTPTS"
+
+
 def voice_filters(settings):
-    """Apply the same fixed, zero-lookahead insert chain to every take of a character."""
+    """Apply one sample-aligned insert chain to every take of a character."""
     from .core import number
 
     filters = []
     presence = number(settings.get("presence", 0), -6, 6)
     threshold = number(settings.get("threshold", 0), -36, 0)
     deess = number(settings.get("deess", 0), 0, 100)
+    reduction = number(settings.get("noise", 0), 0, 12)
+    if reduction:
+        filters.append(denoise_chain(reduction))
     if presence:
         filters.append(f"equalizer=f=3500:t=q:w=1:g={presence}")
     if deess:
@@ -381,6 +408,7 @@ def mix(spec, out, report):
         for flag, active in (
             ("Check cast permission", choice["scope"] != "release"),
             ("Clipped source", choice["clip"]),
+            ("Pickup requested", casting.pickup_requested(d, row["id"], choice["job"])),
             ("Overrun", casting.fit_ms(choice["start"], choice["samples"], row["out"]) > 0),
         ):
             if active:
@@ -440,7 +468,7 @@ def mix(spec, out, report):
                 left, right = max(a, start), min(b, stop)
                 character = speakers[choice["cue"]]
                 filters = inserts.get(character)
-                first = choice["trim"] * 48
+                first = choice["trim"] * 48 + choice.get("trimExtra", 0)
                 if filters:
                     key = choice["cue"]
                     take = processed.get(key)

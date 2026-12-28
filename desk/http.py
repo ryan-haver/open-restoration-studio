@@ -546,6 +546,10 @@ def board(root, inbox, hosts, stop=None, config=None):
         path = safe(root, "assets", data["file"], file=True)
         await asyncio.to_thread(require_file, path, data["sha"])
         response = web.FileResponse(path)
+        if (req.query.get("audition") == "1" and data["role"] == "effects"
+                and path.suffix.lower() in (".wav", ".flac")):
+            response.content_type = "audio/wav" if path.suffix.lower() == ".wav" else "audio/flac"
+            return response
         response.headers["Content-Disposition"] = (
             f'attachment; filename="original-{data["id"]}{path.suffix}"'
         )

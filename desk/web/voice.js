@@ -19,8 +19,8 @@ import {
   facts,
 } from './ui.js';
 import { direction, rehearse, stopRehearsal } from './adr.js';
-import { sessions, sessionSheet } from './sessions.js';
-import { loadRecovery, initCapture, capturing } from './capture.js';
+import { sessions, sessionSheet, pickups } from './sessions.js';
+import { loadRecovery, initCapture, capturing, inputPanel } from './capture.js';
 const spoken = (e) => e.draft.cues.filter((x) => ['dialogue', 'narration'].includes(x.kind));
 const assigned = (e) => spoken(e).filter((r) => e.draft.selected[r.id]);
 const audio = (label, url) =>
@@ -89,7 +89,8 @@ function recording(e, row, member) {
    stock
      ? ''
      : `<div class="stack small">
- <small id="recordHelp">Mono WAV · 48 kHz · 24-bit file. Use headphones. The picture will play muted with one second of lead where available.</small>
+ <small id="recordHelp">Mono WAV · 48 kHz · 24-bit file. Use headphones. The picture plays muted with the rehearsal lead where available.</small>
+ ${inputPanel()}
  ${check('I have permission to record and store this session.', 'allowMic').replace('name="allowMic"', 'id="allowMic" name="allowMic"')}
  <div class="actions">${button('Record line', 'recordLine', row.id).replace('<button', '<button id="startMic"')}${button('Stop & save', 'stopLine', '', 'danger').replace('<button', '<button hidden id="stopMic"')}<output id="voiceDuration" role="status"></output>
  ${button('Import take', 'uploadTake')}<input type="file" id="takeInput" hidden accept=".wav,.flac,.m4a,.ogg,.mp3,.webm"></div>
@@ -129,6 +130,37 @@ function recording(e, row, member) {
  }
  ${!stock && files.length ? `<details><summary>Original recordings · ${files.length}</summary><div class="cues">${files.map((a) => link(a.name, original(a.id), 'plain tight')).join('')}</div></details>` : ''}</section>`;
 }
+function reviewDialog(t) {
+  if (!t) throw Error('Choose a current take first.');
+  const d = state.ep.draft;
+  const prior = d.takeReviews?.[t.cue]?.[t.job];
+  const chosen = d.selected[t.cue]?.job === t.job;
+  openDialog('Review take', form(
+    'reviewTake',
+    hidden('job', t.job) + hidden('cue', t.cue) +
+    `<strong>${h(t.session)} · ${h(t.profile.credit)}</strong>` +
+    audio('Review dry recording', media(t, t.file)) +
+    select('Rating', 'rating', { 0: 'Unrated', 1: '1 / 5', 2: '2 / 5', 3: '3 / 5', 4: '4 / 5', 5: '5 / 5' }, prior?.rating || 0) +
+    `<label>Comment or pickup direction<textarea rows="3" name="comment" maxlength="480">${h(prior?.comment)}</textarea></label>` +
+    check('Request a pickup for this take', 'pickup', !!prior?.pickup) +
+    '<small>For a pickup, describe what should change. The take stays available for comparison. Choose a different take or uncheck the request to resolve it.</small>' +
+    reviewer() +
+    (prior ? '<small>To clear this review, remove the comment, choose Unrated and clear the pickup.</small>' : '') +
+    '<small>Saving clears the active master and release approval. ' +
+    (chosen ? 'Changing the pickup status of this selected take also clears the mix and its approval. ' : '') +
+    'Earlier editions remain in History.</small>' +
+    submit('Save take review')
+  ));
+}
+
+function reviewSummary(e, t) {
+  const note = e.draft.takeReviews?.[t.cue]?.[t.job];
+  if (!note) return '';
+  return `<div class="stack small"><small>${note.rating ? note.rating + ' / 5 · ' : ''}${h(note.reviewer)} · ${h(note.at.slice(0,10))}</small>
+    ${note.pickup ? chip('Pickup requested', 'attention') : ''}
+    ${note.comment ? `<p class="script-line">${h(note.comment)}</p>` : ''}</div>`;
+}
+
 function takes(e, row) {
   const candidates = e.takes.filter((t) => t.current && t.cue === row.id),
     selected = e.draft.selected[row.id];
@@ -141,7 +173,8 @@ function takes(e, row) {
  ${audio('Dry take · ' + t.session, media(t, t.file))}
  <small>${(t.samples / 48000).toFixed(2)} s · ${t.peakDb} dBFS · ${h(t.profile.credit)}</small>
  ${t.clipped ? '<p class="danger">Clipped original. Record a new take before final approval.</p>' : ''}
- <div class="actions">${button('Align & select', 'chooseTake', t.job, 'tight')}${link('Original', t.kind === 'recorded' ? original(t.source) : media(t, t.source), 'plain tight', true)}</div></article>`,
+ ${reviewSummary(e, t)}
+ <div class="actions">${e.draft.takeReviews?.[row.id]?.[t.job]?.pickup ? '' : button('Align & select', 'chooseTake', t.job, 'tight')}${button('Review take', 'rateTake', t.job, 'tight')}${link('Original', t.kind === 'recorded' ? original(t.source) : media(t, t.source), 'plain tight', true)}</div></article>`,
    )
    .join('<hr>')}</section>`;
 }
@@ -160,6 +193,12 @@ function align(t, row) {
  <div class="actions">${button('Audition with picture', 'hearLine', t.job, 'tight')}${button('Stop', 'stopAudition', '', 'plain tight')}</div>
  <div class="grid keep">${control('Offset (ms)', 'offset', match?.offset ?? 0, -120000, 120000)}${control('Gain (dB)', 'gain', match?.gain ?? 0, -48, 12)}
  ${control('Trim start (ms)', 'trim', match?.trim ?? 0, 0, 120000)}${control('Trim end (ms)', 'tail', match?.tail ?? 0, 0, 120000)}</div>
+ <details class="stack" ${document.documentElement.dataset.view === 'advanced' || match?.offsetExtra || match?.trimExtra || match?.tailExtra ? 'open' : ''}>
+ <summary>Adjust individual samples</summary><small>48 samples equal one millisecond. Add these to the values above.</small>
+ ${control('Offset adjustment (samples)', 'offsetExtra', match?.offsetExtra || 0, -47, 47)}
+ ${control('Additional start trim (samples)', 'trimExtra', match?.trimExtra || 0, 0, 47)}
+ ${control('Additional end trim (samples)', 'tailExtra', match?.tailExtra || 0, 0, 47)}
+ </details>
  <div class="split"><output id="fit"></output>${button('Use detected onset', 'alignOnset', t.job, 'tight')}</div>
  <small>Onset ${Math.round(t.onset / 48)} ms · Suggested offset ${s.offset} ms. Trims affect only the working mix. No time stretch.</small>` +
         reviewer() +
@@ -179,9 +218,9 @@ function timing() {
     r = line();
   if (!r || !t) return null;
   return {
-    start: r.in + Number(p.offset),
-    trim: Number(p.trim),
-    length: t.samples / 48 - Number(p.trim) - Number(p.tail),
+    start: ((r.in + Number(p.offset)) * 48 + Number(p.offsetExtra)) / 48,
+    trim: Number(p.trim) + Number(p.trimExtra) / 48,
+    length: (t.samples - (Number(p.trim) + Number(p.tail)) * 48 - Number(p.trimExtra) - Number(p.tailExtra)) / 48,
     gain: Number(p.gain),
     t,
     r,
@@ -191,7 +230,7 @@ function fit() {
   const m = timing();
   if (!m) return;
   const v = $('#fit'),
-    delta = Math.ceil((Math.round(m.length * 48) + (m.start - m.r.out) * 48) / 48);
+    delta = Math.ceil((Math.round(m.length * 48) + Math.round(m.start * 48) - m.r.out * 48) / 48);
   v.className = m.start < 0 || delta > 0 || m.length <= 10 ? 'warn' : 'muted';
   v.textContent =
     m.start < 0 || m.length <= 10
@@ -199,6 +238,8 @@ function fit() {
       : delta > 0
         ? delta + ' ms over cue'
         : -delta + ' ms spare';
+  if (m.start >= 0 && m.length > 10)
+    v.textContent += ' · Sample ' + Math.round(m.start * 48) + ' · ' + Math.round(m.length * 48) + ' samples';
 }
 async function hear() {
   playbackCleanup();
@@ -248,12 +289,13 @@ async function hear() {
 function processing(d) {
   const cast = Object.keys(d.cast).sort();
   if (!cast.length) return '';
-  const unsupported = ['equalizer','deesser','acompressor'].filter(name => !state.desk.features?.voiceFilters?.includes(name));
+  const unsupported = ['afftdn','equalizer','deesser','acompressor'].filter(name => !state.desk.features?.voiceFilters?.includes(name));
   const panels = cast.map((name, i) => {
     const fx = d.bus?.effects?.[name] || {};
-    const active = fx.presence || fx.threshold || fx.deess;
+    const active = fx.presence || fx.threshold || fx.deess || fx.noise;
     return `<details><summary>${h(name)} · ${active ? 'Processing on' : 'Dry'}</summary>
       ${hidden('character' + i, name)}
+      ${control('Noise reduction (dB)', 'noise' + i, fx.noise || 0, 0, 12)}
       ${control('Presence at 3.5 kHz (dB)', 'presence' + i, fx.presence || 0, -6, 6)}
       ${control('De-essing (%)', 'deess' + i, fx.deess || 0, 0, 100)}
       ${control('Compressor threshold (dBFS)', 'threshold' + i, fx.threshold || 0, -36, 0)}
@@ -261,7 +303,7 @@ function processing(d) {
   });
   return `<details class="stack"><summary>Character effects · ${cast.filter((name) => Object.hasOwn(d.bus?.effects || {}, name)).length} active</summary>
     ${unsupported.length ? '<p>Missing FFmpeg filters · '+h(unsupported.join(', '))+'. Keep the corresponding controls at zero.</p>' : ''}
-    <small>Zero bypasses each control. Compression uses a 3:1 ratio, 10 ms attack and 120 ms release. Start with small adjustments and listen again after saving.</small>
+    <small>Zero bypasses each control. Noise reduction assumes a −45 dB floor. Compression uses a 3:1 ratio, 10 ms attack and 120 ms release. Start with small adjustments and listen again after saving.</small>
     ${panels.join('')}
     <small>Applies to every selected take of the character before gain, including dialogue and character stems. The original recordings and dry auditions stay unchanged.</small>
   </details>`;
@@ -294,8 +336,10 @@ function mix(e, lines, have) {
     const choice = d.selected[x.id];
     return choice.start + choice.samples > x.out * 48;
   };
+  const pending = pickups(e);
   const problems = lines.filter(
     (x) =>
+      pending.has(x.id) ||
       !d.selected[x.id] ||
       d.selected[x.id].clip ||
       late(x) ||
@@ -338,11 +382,11 @@ function mix(e, lines, have) {
        : ''
  }
  </section>
- ${problems.length ? `<details><summary>Check ${problems.length} lines</summary><div class="cues">${problems.map((x) => button(cueNames.get(x.id) + ' · ' + (!d.selected[x.id] ? 'Needs take' : d.selected[x.id].clip ? 'Clipped' : late(x) ? 'Overrun' : 'Review only'), 'voiceLine', x.id, 'tight')).join('')}</div></details>` : ''}</div>
+ ${problems.length ? `<details><summary>Check ${problems.length} lines</summary><div class="cues">${problems.map((x) => button(cueNames.get(x.id) + ' · ' + (pending.has(x.id) ? 'Pickup' : !d.selected[x.id] ? 'Needs take' : d.selected[x.id].clip ? 'Clipped' : late(x) ? 'Overrun' : 'Review only'), 'voiceLine', x.id, 'tight')).join('')}</div></details>` : ''}</div>
  <div class="stack">
  <section class="panel stack">
  <h2>Music & effects</h2><small>Use a licensed, dialogue-free stereo WAV or FLAC from file zero. This program needs ${e.mixSamples.toLocaleString()} samples at 48 kHz after conversion, including initial silence.</small>
- ${d.bed ? `<p>${h(bed.find((a) => a.id === d.bed.asset)?.name)} · Confirmed by ${h(d.bed.reviewer)}</p><div class="actions">${link('Original', original(d.bed.asset), 'tight')}${button('Detach', 'clearBed', '', 'plain tight')}</div>` : ''}
+ ${d.bed ? `<p>${h(bed.find((a) => a.id === d.bed.asset)?.name)} · Confirmed by ${h(d.bed.reviewer)}</p>${audio('Audition current music and effects', original(d.bed.asset) + '?audition=1')}<div class="actions">${link('Original', original(d.bed.asset), 'tight')}${button('Detach', 'clearBed', '', 'plain tight')}</div>` : ''}
  <div>${button('Import stem', 'uploadBed')}<input type="file" id="effectsInput" accept=".wav,.flac" hidden></div>
  ${bed.length ? `<details ${!d.bed ? 'open' : ''}><summary>Choose stem</summary>${form('bed', select('Music and effects', 'asset', options(bed), d.bed?.asset || bed[0].id) + allowed() + reviewer() + check('I confirm the rights, absence of dialogue and full program alignment.', 'checked', false, true) + submit('Use stem'))}</details>` : ''}
  </section>
@@ -365,6 +409,7 @@ export function voice(e) {
     return `<section class="panel stack"><h2>No spoken lines</h2><p>Identify a dialogue or narration cue and assign the speaker before casting.</p>${link('Open English', next(e, 'english'))}</section>`;
   if (!inSession(lines).length) session = null;
   const queue = inSession(lines);
+  const pending = pickups(e);
   const row = queue.find((x) => x.id === focus) || queue.find((x) => !d.selected[x.id]) || queue[0];
   focus = row.id;
   const member = Object.hasOwn(d.cast, row.speaker) ? d.cast[row.speaker] : null;
@@ -379,12 +424,14 @@ export function voice(e) {
  <section class="panel stack">
  <div class="split">${button('Recording sessions', 'sessions', '', 'tight')}${session !== null ? button('All characters', 'allActors', '', 'plain tight') : ''}</div>
  ${session !== null ? `<small>${h(session || 'Unassigned')} · ${queue.filter((x) => d.selected[x.id]).length} / ${queue.length} selected</small>` : ''}
- ${select('Spoken line', 'linePicker', Object.fromEntries(lines.map((x, i) => [x.id, (d.selected[x.id] ? '✓ ' : '') + (i + 1) + ' · ' + (x.speaker || 'Unassigned') + ' · ' + (x.dub || x.en).slice(0, 64)]).filter((_, i) => session === null || lines[i].speaker === session)), focus)}
+ ${select('Spoken line', 'linePicker', Object.fromEntries(lines.map((x, i) => [x.id, (pending.has(x.id) ? 'Pickup · ' : d.selected[x.id] ? '✓ ' : '') + (i + 1) + ' · ' + (x.speaker || 'Unassigned') + ' · ' + (x.dub || x.en).slice(0, 64)]).filter((_, i) => session === null || lines[i].speaker === session)), focus)}
  <div id="actorScreen" class="stack"><video id="actorVideo" controls preload="metadata" src="${file('render', 'review.mp4')}" aria-label="Reference and picture for performance"></video>
  <div class="split"><strong>${h(row.speaker || 'Assign a speaker')}</strong>${button(clock(row.in) + ' – ' + clock(row.out), 'playLine', '', 'plain tight')}</div>
+ ${pending.has(row.id) ? `<p class="warn">Pickup · ${h(pending.get(row.id))}</p>` : ''}
  ${direction()}
  <p class="script-line">${h(row.dub || row.en)}</p>${row.direction ? `<small>${h(row.direction)}</small>` : ''}
  </div><div class="actions">${row.speaker ? button(member ? 'Change performer' : 'Cast performer', 'cast', focus, member ? '' : 'primary') : link('Assign speaker in English', next(e, 'english'))}
+ ${pending.size ? button('Next pickup · ' + pending.size, 'nextPickup', '', 'tight') : ''}
  ${have === lines.length ? button('Open mix', 'soundTab', 'mix', 'primary') : queue.some((r) => !d.selected[r.id]) ? button('Next missing', 'nextMissing', '', 'plain tight') : button('Next character', 'nextActor', '', 'tight')}</div></section>
  </div><div class="stack">
  ${recording(e, row, member)}
@@ -430,7 +477,7 @@ export function initVoice(ctx) {
     },
     actorSession: (index) => {
       const group = sessions(state.ep)[Number(index)];
-      const first = group.lines.find((x) => !x.selected) || group.lines[0];
+      const first = group.lines.find((x) => x.pickup) || group.lines.find((x) => !x.selected) || group.lines[0];
       session = group.speaker;
       closeDialog(true);
       return navigate(first.row.id);
@@ -463,6 +510,20 @@ export function initVoice(ctx) {
     uploadTake: () => $('#takeInput').click(),
     uploadBed: () => $('#effectsInput').click(),
     chooseTake: (id) => align(take(id), line()),
+    rateTake: (id) => {
+      if (!canLeave()) return;
+      $('#actorVideo')?.pause();
+      reviewDialog(take(id));
+    },
+    nextPickup: () => {
+      if (!canLeave()) return;
+      const e = state.ep, rows = spoken(e), pending = pickups(e);
+      const i = rows.findIndex((r) => r.id === focus);
+      const next = [...rows.slice(i + 1), ...rows.slice(0, i + 1)].find((r) => pending.has(r.id));
+      if (!next) return;
+      session = next.speaker;
+      return navigate(next.id);
+    },
     nextMissing: () => {
       if (!canLeave()) return;
       const e = state.ep,
@@ -477,6 +538,7 @@ export function initVoice(ctx) {
       const f = $('[data-form=selectTake]'),
         s = take(id).suggestion;
       for (const k of ['trim', 'tail', 'offset']) f.elements[k].value = s[k];
+      for (const k of ['trimExtra', 'tailExtra', 'offsetExtra']) f.elements[k].value = 0;
       f.elements.heard.checked = false;
       menu().dataset.dirty = 'yes';
       fit();
@@ -520,12 +582,16 @@ export function initVoice(ctx) {
       const e = await save('takeRequest', { ...p, authorized: !!p.authorized, all: !!p.all });
       await run('take', e);
     },
+    reviewTake: (p) => done('reviewTake', { ...p, pickup: !!p.pickup, rating: Number(p.rating) }),
     selectTake: (p) =>
       done('selectTake', {
         ...p,
         trim: Number(p.trim),
         offset: Number(p.offset),
         tail: Number(p.tail),
+        offsetExtra: Number(p.offsetExtra),
+        trimExtra: Number(p.trimExtra),
+        tailExtra: Number(p.tailExtra),
         gain: Number(p.gain),
         heard: !!p.heard,
       }),
@@ -534,6 +600,7 @@ export function initVoice(ctx) {
       const effects = [];
       for (let i = 0; Object.hasOwn(p, 'character' + i); i++) {
         effects.push([p['character' + i], {
+          noise: Number(p['noise' + i]),
           presence: Number(p['presence' + i]),
           deess: Number(p['deess' + i]),
           threshold: Number(p['threshold' + i]),
@@ -553,7 +620,7 @@ export function initVoice(ctx) {
     const t = ev.target;
     if (t.closest('[data-form=performer]') && t.name === 'kind' && $('#stock'))
       $('#stock').hidden = t.value !== 'stock';
-    if (t.closest('[data-form=selectTake]') && ['gain', 'offset', 'tail', 'trim'].includes(t.name)) {
+    if (t.closest('[data-form=selectTake]') && ['gain', 'offset', 'tail', 'trim', 'offsetExtra', 'trimExtra', 'tailExtra'].includes(t.name)) {
       playbackCleanup();
       $('[data-form=selectTake] [name=heard]').checked = false;
       fit();

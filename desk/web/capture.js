@@ -1,7 +1,7 @@
 import { roll, cueIndicator, stopRehearsal } from './adr.js';
 // Private, origin-bound recovery until the server accepts the original WAV.
 // A browser copy is a safety net only. Production always uses a hashed server asset.
-import { $, state, h, button, showError, toast, running } from './ui.js';
+import { $, state, h, button, select, showError, toast, running } from './ui.js';
 const memory = new Map();
 let active = null,
   uploadTake,
@@ -113,8 +113,39 @@ export async function loadRecovery() {
         'Browser recovery storage unavailable. Download the WAV if an upload fails.';
   }
 }
+// Keep device IDs in the active tab only. Never send them with the take.
+let devices = {}, chosen = '';
+export function inputPanel() {
+  return `<details class="stack small" ${chosen ? 'open' : ''}><summary>Recording input</summary>
+    ${select('Microphone', 'microphone', { '': 'System default', ...devices }, chosen)}
+    ${button('Find microphones', 'findInputs', '', 'tight')}
+    <small>Device names may appear only after granting microphone access. Check the input level and listen to a test take before recording the session.</small>
+  </details>
+  <div id="inputLevel" hidden><label>Input peak <meter id="inputMeter" min="-60" max="0" low="-36" high="-3" optimum="-12" value="-60"></meter></label>
+  <span id="inputPeak"></span></div>`;
+}
+async function findInputs() {
+  if (!navigator.mediaDevices?.enumerateDevices) throw Error('Choose a microphone in browser settings.');
+  const input = $('[name=microphone]');
+  const available = await navigator.mediaDevices.enumerateDevices();
+  if (!input?.isConnected) return;
+  const choices = available.filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default');
+  devices = Object.fromEntries(choices.map((d, i) => [d.deviceId, d.label || 'Microphone ' + (i + 1)]));
+  if (chosen && !Object.hasOwn(devices, chosen)) {
+    devices[chosen] = 'Unavailable · choose another microphone';
+  }
+  input.replaceChildren(new Option('System default', ''));
+  for (const [id, label] of Object.entries(devices)) input.add(new Option(label, id));
+  input.value = chosen;
+  toast(choices.length ? 'Choose a microphone for this tab.' : 'Use the system default or allow access and try again.');
+}
+
 function disable(yes) {
   document.body.toggleAttribute('data-recording', yes);
+  if ($('[name=microphone]')) $('[name=microphone]').disabled = yes;
+  if ($('#inputLevel')) $('#inputLevel').hidden = !yes;
+  if ($('#inputMeter')) $('#inputMeter').value = -60;
+  if ($('#inputPeak')) $('#inputPeak').textContent = '';
   if ($('#startMic')) $('#startMic').hidden = yes;
   if ($('#stopMic')) $('#stopMic').hidden = !yes;
   if ($('#voiceDuration')) $('#voiceDuration').textContent = yes ? 'Opening microphone…' : '';
@@ -147,7 +178,7 @@ async function start(id) {
     throw Error('Choose an approved actor for this line.');
   stopRehearsal();
   const bounds = roll(row);
-  const m = { owner: slot(), v: $('#actorVideo'), buffers: [], count: 0, row };
+  const m = { owner: slot(), v: $('#actorVideo'), buffers: [], count: 0, row, peak: 0, clipped: false };
   active = m;
   disable(true);
   try {
@@ -155,7 +186,10 @@ async function start(id) {
     m.ctx = new AudioContext({ sampleRate: 48000 });
     await m.ctx.resume();
     m.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: {
+        ...(chosen ? { deviceId: { exact: chosen } } : {}),
+        channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      },
     });
     if (!m.ctx.audioWorklet || m.ctx.sampleRate !== 48000 || m.owner !== slot() || !$('#stopMic'))
       throw Error('Open the original episode in a 48 kHz capable browser.');
@@ -166,6 +200,8 @@ async function start(id) {
       if (active !== m || !(data instanceof Float32Array)) return;
       const block = data.subarray(0, Math.min(data.length, 48000 * 119 - m.count));
       if (block.length) {
+        for (const sample of block) m.peak = Math.max(m.peak, Math.abs(sample));
+        if (m.peak >= 0.999) m.clipped = true;
         m.count += block.length;
         m.buffers.push(block);
       }
@@ -174,11 +210,19 @@ async function start(id) {
     zero.gain.value = 0;
     m.src.connect(m.node).connect(zero).connect(m.ctx.destination);
     m.stream.getAudioTracks()[0].onended = () => {
-      if (active === m) finish().catch(showError);
+      if (active === m) {
+        m.interrupted = true;
+        finish().catch(showError);
+      }
     };
     m.timer = setInterval(() => {
       if ($('#voiceDuration'))
         $('#voiceDuration').textContent = 'Recording · ' + (m.count / 48000).toFixed(1) + ' s';
+      const db = Math.max(-60, 20 * Math.log10(m.peak));
+      m.peak = 0;
+      if ($('#inputMeter')) $('#inputMeter').value = db;
+      if ($('#inputPeak'))
+        $('#inputPeak').textContent = m.clipped ? 'Clipped · record at a lower level' : db.toFixed(1) + ' dBFS';
       if (m.v && !m.v.seeking) {
         const ms = m.v.currentTime*1000;
         cueIndicator(row,bounds.start,ms);
@@ -193,7 +237,9 @@ async function start(id) {
     if (m.v) {
       m.v.muted = true;
       m.v.currentTime = bounds.start / 1000;
-      m.v.play().catch(() => {});
+      m.v.play().catch(() => {
+        if (active === m) toast('Picture unavailable. Stop and check the recording before continuing.');
+      });
     }
   } catch (err) {
     release(m);
@@ -212,7 +258,8 @@ async function finish() {
     release(m);
     if (!m.count) throw Error('No samples recorded. Check the input device.');
     const id = m.owner + '/' + crypto.randomUUID();
-    const name = 'Take-' + m.row.id.slice(0, 6) + '-' + Date.now() + '-' + ++counter + '.wav';
+    const name = 'Take-' + m.row.id.slice(0, 6) + '-' + Date.now() + '-' + ++counter +
+      (m.interrupted ? '-interrupted' : '') + '.wav';
     const r = {
       id,
       name,
@@ -229,6 +276,10 @@ async function finish() {
       r.saved = false;
     }
     renderRecovery();
+    if (m.interrupted) {
+      toast('Microphone disconnected. Check the partial WAV in Recordings to recover.');
+      return;
+    }
     await file(r);
   } finally {
     busy = false;
@@ -236,7 +287,11 @@ async function finish() {
 }
 export function initCapture({ handlers, upload }) {
   uploadTake = upload;
+  document.addEventListener('change', (event) => {
+    if (event.target.name === 'microphone' && !active) chosen = event.target.value;
+  });
   Object.assign(handlers, {
+    findInputs,
     recordLine: start,
     stopLine: finish,
     recoverFile: (id) => {

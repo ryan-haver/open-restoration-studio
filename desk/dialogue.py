@@ -15,6 +15,7 @@ ACTIONS = (
     "performer",
     "takeRequest",
     "selectTake",
+    "reviewTake",
     "bed",
     "levels",
     "signMix",
@@ -30,14 +31,17 @@ def voice_effects(settings, cast_members):
     for name, values in settings.items():
         require(name in cast_members, "Choose a character in this cast.")
         require(
-            type(values) is dict and values.keys() <= {"presence", "threshold", "deess"},
-            "Check the EQ, compression and de-essing controls.",
+            type(values) is dict and values.keys() <= {"presence", "threshold", "deess", "noise"},
+            "Check the EQ, compression, noise and de-essing controls.",
         )
         presence = number(values.get("presence", 0), -6, 6)
         threshold = number(values.get("threshold", 0), -36, 0)
         deess = number(values.get("deess", 0), 0, 100)
-        if presence or threshold or deess:
+        noise = number(values.get("noise", 0), 0, 12)
+        if presence or threshold or deess or noise:
             result[name] = dict(presence=presence, threshold=threshold, deess=deess)
+            if noise:
+                result[name]["noise"] = noise
     return result
 
 
@@ -99,6 +103,9 @@ def actions(st, ep, results, p, action):
     elif action == "takeRequest":
         cast.prepare_take(st, ep, p)
         st.invalidate(ep, "take")
+    elif action == "reviewTake":
+        cast.review_take(st, ep, p)
+        return
     elif action == "selectTake":
         cast.choose_take(st, ep, p)
         st.invalidate(ep, "mix")
@@ -173,7 +180,10 @@ def view(st, ep, results):
     d = ep["draft"]
     basis = {r["id"]: cast.line_basis(ep, r) for r in cast.spoken(d)}
     for take in takes:
-        take["current"] = take["basis"] == basis.get(take["cue"]) and (
+        recording = cast.recording_basis(
+            d, {"id": take["cue"]}, take["job"], fallback=basis.get(take["cue"])
+        )
+        take["current"] = take["basis"] == recording and (
             d["mode"] != "manual" or take["kind"] == "recorded"
         )
     return dict(
@@ -232,11 +242,14 @@ def invalidate(ep, stage):
         if key in losses:
             ep["signatures"].pop(decision, None)
     if "language" in losses:
+        if stage != "language":
+            d.pop("pendingTiming", None)
         d["languageOK"] = False
         cast.reset(d)
     if "mix" in losses:
         d["dub"] = False
     if "conform" in losses:
+        d.pop("takeReviews", None)
         d.pop("bus", None)
         d.update(cast.defaults())
         d.update(cues=[], imported=None, originDraft="manual", transcriptUsed=None)

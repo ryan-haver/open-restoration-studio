@@ -203,6 +203,75 @@ def fit_ms(start, samples, out_ms):
     return (start + samples + 47) // 48 - out_ms
 
 
+def recording_basis(d, row, job, *, fallback):
+    """A retime can carry only its explicitly selected take across editions."""
+    chosen = d["selected"].get(row["id"])
+    if chosen and chosen["job"] == job and chosen["basis"] == fallback:
+        return chosen.get("recordingBasis", fallback)
+    return fallback
+
+
+def current_take(st, ep, row, job):
+    d = ep["draft"]
+    tjob = st.job(job)
+    require(tjob["episode"] == ep["id"], "Choose a take from this episode.")
+    take = next((v for v in take_rows(tjob) if v["cue"] == row["id"]), None)
+    basis = line_basis(ep, row)
+    require(
+        take and take["basis"] == recording_basis(d, row, job, fallback=basis),
+        "This line, profile or edition changed. Use a matching take.",
+    )
+    require(
+        take["kind"] == "recorded" or d["mode"] != "manual",
+        "Choose a human recording in Manual mode.",
+    )
+    return take, basis
+
+
+def pickup_requested(d, cue, job):
+    return d.get("takeReviews", {}).get(cue, {}).get(job, {}).get("pickup", False)
+
+
+def selected_pickup(d):
+    return any(pickup_requested(d, cue, s["job"]) for cue, s in d["selected"].items())
+
+
+def review_take(st, ep, p):
+    """Rate one job/cue pair. A held selection remains available for comparison."""
+    work_ready(ep)
+    d = ep["draft"]
+    row = getcue(d, p.get("cue"))
+    cue = row["id"]
+    job = ident(p.get("job"))
+    current_take(st, ep, row, job)
+    rating = number(p.get("rating", 0), 0, 5)
+    note = text(p.get("comment", ""), 480, blank=True, lines=True)
+    pickup = p.get("pickup")
+    require(type(pickup) is bool, "Confirm whether a pickup is needed.")
+    require(not pickup or note, "Describe what to change in the pickup.")
+    reviewer = text(p.get("reviewer"), 72)
+    changed = pickup_requested(d, cue, job) != pickup
+    reviews = d.setdefault("takeReviews", {})
+    by_job = reviews.setdefault(cue, {})
+    if rating or note or pickup:
+        by_job[job] = dict(
+            rating=rating, comment=note, pickup=pickup, reviewer=reviewer, at=now()
+        )
+    else:
+        require(job in by_job, "Give the take a rating or add a comment.")
+        del by_job[job]
+        if not by_job:
+            del reviews[cue]
+        if not reviews:
+            del d["takeReviews"]
+    selected = d["selected"].get(cue, {}).get("job") == job
+    st.invalidate(ep, "mix" if changed and selected else "master")
+    st.update(ep, "take review", dict(
+        cue=cue, job=job, reviewer=reviewer, rating=rating, pickup=pickup,
+        review=fingerprint(by_job.get(job)),
+    ))
+
+
 def choose_take(st, ep, p):
     work_ready(ep)
     d = ep["draft"]
@@ -210,22 +279,21 @@ def choose_take(st, ep, p):
     if p.get("clear") is True:
         d["selected"].pop(row["id"], None)
         return
-    tjob = st.job(p.get("job"))
-    require(tjob["episode"] == ep["id"], "Choose a take from this episode.")
-    take = next((v for v in take_rows(tjob) if v["cue"] == row["id"]), None)
+    job = ident(p.get("job"))
+    take, basis = current_take(st, ep, row, job)
     require(
-        take and take["basis"] == line_basis(ep, row),
-        "This line, profile or edition changed. Use a matching take.",
+        not pickup_requested(d, row["id"], job),
+        "Resolve the pickup or choose another take.",
     )
-    require(
-        take["kind"] == "recorded" or d["mode"] != "manual",
-        "Choose a human recording in Manual mode.",
-    )
+    extra = {
+        key: number(p.get(key, 0), low, 47)
+        for key, low in (("offsetExtra", -47), ("trimExtra", 0), ("tailExtra", 0))
+    }
     delay = number(p.get("offset", 0), -120000, 120000)
     trim = number(p.get("trim", 0), 0, 120000)
     end = number(p.get("tail", 0), 0, 120000)
-    sample = (row["in"] + delay) * 48
-    length = take["samples"] - (trim + end) * 48
+    sample = (row["in"] + delay) * 48 + extra["offsetExtra"]
+    length = take["samples"] - (trim + end) * 48 - extra["trimExtra"] - extra["tailExtra"]
     require(
         length > 480
         and 0 <= sample
@@ -236,9 +304,11 @@ def choose_take(st, ep, p):
         p.get("heard") is True, "Listen and confirm that the take fits the performance."
     )
     choice = dict(
-        job=tjob["id"],
+        job=job,
         cue=row["id"],
-        basis=take["basis"],
+        basis=basis,
+        **({"recordingBasis": take["basis"]} if take["basis"] != basis else {}),
+        **{key: value for key, value in extra.items() if value},
         file=take["file"],
         sha=take["sha"],
         gain=number(p.get("gain", 0), -48, 12),
@@ -290,11 +360,13 @@ def ready(ep):
     return (
         ep["signatures"].get("mix", {}).get("digest") == proof(ep)
         and "mix" in ep["versions"]
+        and not selected_pickup(ep["draft"])
     )
 
 
 def sign(ep, result, p):
     work_ready(ep)
+    require(not selected_pickup(ep["draft"]), "Replace held takes or resolve pickups.")
     require(
         result and result["complete"] and p.get("job") == ep["versions"]["mix"],
         "Resolve missing takes, rights, clipping or missing music and effects.",
@@ -333,8 +405,9 @@ def spec_inputs(st, ep, kind):
             if not choice:
                 continue
             require(choice["basis"] == line_basis(ep, row), stale)
+            basis = recording_basis(d, row, choice["job"], fallback=choice["basis"])
             pending.setdefault(choice["job"], set()).add(
-                (row["id"], choice["basis"], choice["file"], choice["sha"])
+                (row["id"], basis, choice["file"], choice["sha"])
             )
             require(
                 choice["source"] != "generated" or d["mode"] != "manual",
