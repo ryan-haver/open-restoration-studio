@@ -1,6 +1,7 @@
 """Original recordings, measured dry takes, and a 48 kHz session on the file clock."""
 
 from __future__ import annotations
+from functools import lru_cache
 import math
 from pathlib import Path
 import re
@@ -306,6 +307,46 @@ def correlation(totals):
     return round(float(cross / (left*right)**0.5),5) if left and right else None
 
 
+def voice_filters(settings):
+    """Apply the same fixed, zero-lookahead insert chain to every take of a character."""
+    from .core import number
+
+    filters = []
+    presence = number(settings.get("presence", 0), -6, 6)
+    threshold = number(settings.get("threshold", 0), -36, 0)
+    deess = number(settings.get("deess", 0), 0, 100)
+    if presence:
+        filters.append(f"equalizer=f=3500:t=q:w=1:g={presence}")
+    if deess:
+        filters.append(f"deesser=i={deess / 100}:m=0.5:f=0.5")
+    if threshold:
+        filters.append(
+            f"acompressor=threshold={10 ** (threshold / 20):.9f}:ratio=3:attack=10:release=120"
+        )
+    return ",".join(filters)
+
+
+def render_voice(path, first, samples, filters):
+    """Process a whole trimmed take so dynamics never reset at a mix block boundary."""
+    import numpy as np
+
+    require(0 < samples <= RATE * 120, "Check the recorded take length.")
+    chain = (
+        f"atrim=start_sample={first}:end_sample={first + samples},"
+        f"aformat=sample_fmts=dblp:sample_rates={RATE}:channel_layouts=mono,{filters}"
+    )
+    raw = ff(
+        "-f", "wav", "-i", path, "-map", "0:a:0", "-af", chain,
+        "-f", "f32le", "pipe:1",
+        timeout=180,
+        why="Voice processing failed. Check FFmpeg filter support or bypass character effects.",
+    )
+    require(len(raw) == samples * 4, "Voice processing changed the selected duration.")
+    data = np.frombuffer(raw, dtype="<f4").reshape(-1, 1)
+    require(np.isfinite(data).all(), "Voice processing produced invalid samples.")
+    return data
+
+
 def mix(spec, out, report):
     """Accumulate in floating point by short blocks. Fail release on clip or incomplete cast."""
     import numpy as np
@@ -360,6 +401,12 @@ def mix(spec, out, report):
     require(len(stems)<=32,"Export up to 32 separate characters per session.")
     if stems:
         space(out, n*(17+3*len(stems)) + 128*MIB + preview.stat().st_size + int(n*0.6))
+    inserts = {
+        name: voice_filters(settings)
+        for name, settings in bus.get("effects", {}).items()
+    }
+    # At most two 120 s mono float takes (44 MiB total) retained per job.
+    processed = lru_cache(maxsize=2)(render_voice)
     phase = np.zeros(3)
     peaks = [0.0, 0.0]
     sorted_events = sorted(events, key=lambda item: item[0])
@@ -389,20 +436,27 @@ def mix(spec, out, report):
                 pos += 1
             for a, b, choice, path in pending:
                 left, right = max(a, start), min(b, stop)
-                with wave.open(str(path), "rb") as src:
-                    src.setpos(choice["trim"] * 48 + left - a)
-                    data = read24(src, right - left)
-                    require(
-                        len(data) == right - left,
-                        "A performance ended before its recorded out point.",
-                    )
-                    data *= 10 ** (choice["gain"] / 20)
-                    block[left-start:right-start] += data
-                    if writers:
-                        character = speakers[choice["cue"]]
-                        if character not in channels:
-                            channels[character] = np.zeros_like(block)
-                        channels[character][left-start:right-start] += data
+                character = speakers[choice["cue"]]
+                filters = inserts.get(character)
+                first = choice["trim"] * 48
+                if filters:
+                    take = processed(path, first, b - a, filters)
+                    data = take[left - a:right - a].copy()
+                    del take
+                else:
+                    with wave.open(str(path), "rb") as src:
+                        src.setpos(first + left - a)
+                        data = read24(src, right - left)
+                require(
+                    len(data) == right - left,
+                    "A performance ended before its recorded out point.",
+                )
+                data *= 10 ** (choice["gain"] / 20)
+                block[left-start:right-start] += data
+                if writers:
+                    if character not in channels:
+                        channels[character] = np.zeros_like(block)
+                    channels[character][left-start:right-start] += data
             if writers:
                 silence = np.zeros_like(block)
                 for character, writer in writers.items():
@@ -422,6 +476,7 @@ def mix(spec, out, report):
                 peaks[1] = max(peaks[1], float(abs(stereo).max()))
                 phase += phase_stats(stereo)
                 write24(final, stereo)
+    processed.cache_clear()
     for name, ch in (("dialogue.wav", 1), ("english-mix.wav", 2), ("effects.wav", 2),
                      *((name,1) for name in stems.values())):
         if not bed and ch == 2:
@@ -443,6 +498,7 @@ def mix(spec, out, report):
         issues.append(dict(cue=None, reason="Adjust balance to within 1 LU of the selected target"))
     report_data = dict(
         characterStems=stems,
+        voiceFilters={name: value for name, value in inserts.items() if value},
         stereoCorrelation=phase_value,
         bus=bus,
         complete=bool(bed and not missing and not issues),

@@ -23,6 +23,24 @@ ACTIONS = (
 )
 
 
+def voice_effects(settings, cast_members):
+    """Only store active, bounded controls for assigned characters."""
+    require(type(settings) is dict, "Check character effects.")
+    result = {}
+    for name, values in settings.items():
+        require(name in cast_members, "Choose a character in this cast.")
+        require(
+            type(values) is dict and values.keys() <= {"presence", "threshold", "deess"},
+            "Check the EQ, compression and de-essing controls.",
+        )
+        presence = number(values.get("presence", 0), -6, 6)
+        threshold = number(values.get("threshold", 0), -36, 0)
+        deess = number(values.get("deess", 0), 0, 100)
+        if presence or threshold or deess:
+            result[name] = dict(presence=presence, threshold=threshold, deess=deess)
+    return result
+
+
 def actions(st, ep, results, p, action):
     d = ep["draft"]
     require("conform" in results, "Choose a verified reference first.")
@@ -94,8 +112,14 @@ def actions(st, ep, results, p, action):
         require(type(settings) is dict, "Check the bus settings.")
         target = settings.get("lufs", 0)
         require(type(target) is int and target in (0,-16,-23,-24), "Choose a loudness target.")
-        d["bus"] = dict(duck=number(settings.get("duck",0),0,18),
-                        stems=settings.get("stems") is True, lufs=target)
+        effects = voice_effects(settings.get("effects", {}), d["cast"])
+        d["bus"] = dict(
+            duck=number(settings.get("duck", 0), 0, 18),
+            stems=settings.get("stems") is True,
+            lufs=target,
+        )
+        if effects:
+            d["bus"]["effects"] = effects
         st.invalidate(ep, "mix")
     elif action == "signMix":
         sig = cast.sign(ep, results.get("mix"), p)
@@ -213,5 +237,6 @@ def invalidate(ep, stage):
     if "mix" in losses:
         d["dub"] = False
     if "conform" in losses:
+        d.pop("bus", None)
         d.update(cast.defaults())
         d.update(cues=[], imported=None, originDraft="manual", transcriptUsed=None)

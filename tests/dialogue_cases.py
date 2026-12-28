@@ -347,7 +347,10 @@ async def finish_mix(st, q, e, proof):
     )
     rejects(Problem, change, st, e, "bed", **bed)
     e = change(st, e, "bed", **bed, checked=True)
-    e = change(st, e, "levels", bedGain=-3, dialogueGain=0, bus={"stems": True, "duck": 4})
+    effects = {next(iter(e["draft"]["cast"])): {"presence": 1, "threshold": -18, "deess": 25}}
+    e = change(st, e, "levels", bedGain=-3, dialogueGain=0,
+               bus={"stems": True, "duck": 4, "effects": effects})
+    assert e["draft"]["bus"]["effects"] == effects
     e = await checked(st, q, e, "mix")
     z = st.results(e)["mix"]
     assert z["complete"] and z["samples"] == 441600 and z["placed"] == 2, z

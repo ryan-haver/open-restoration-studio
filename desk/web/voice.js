@@ -245,6 +245,43 @@ async function hear() {
   }
 }
 
+function processing(d) {
+  const cast = Object.keys(d.cast).sort();
+  if (!cast.length) return '';
+  const panels = cast.map((name, i) => {
+    const fx = d.bus?.effects?.[name] || {};
+    const active = fx.presence || fx.threshold || fx.deess;
+    return `<details><summary>${h(name)} · ${active ? 'Processing on' : 'Dry'}</summary>
+      ${hidden('character' + i, name)}
+      ${control('Presence at 3.5 kHz (dB)', 'presence' + i, fx.presence || 0, -6, 6)}
+      ${control('De-essing (%)', 'deess' + i, fx.deess || 0, 0, 100)}
+      ${control('Compressor threshold (dBFS)', 'threshold' + i, fx.threshold || 0, -36, 0)}
+    </details>`;
+  });
+  return `<details class="stack"><summary>Character effects · ${cast.filter((name) => Object.hasOwn(d.bus?.effects || {}, name)).length} active</summary>
+    <small>Zero bypasses each control. Compression uses a 3:1 ratio, 10 ms attack and 120 ms release. Start with small adjustments and listen again after saving.</small>
+    ${panels.join('')}
+    <small>Applies to every selected take of the character before gain, including dialogue and character stems. The original recordings and dry auditions stay unchanged.</small>
+  </details>`;
+}
+
+function levels(d) {
+  const balance = d.bed
+    ? `<div class="grid keep">${control('Dialogue (dB)', 'dialogueGain', d.dialogueGain, -48, 12)}${control('M&E (dB)', 'bedGain', d.bedGain, -48, 12)}</div>
+       ${control('Reduce effects under takes (dB)', 'duck', d.bus?.duck || 0, 0, 18)}
+       ${select('Loudness check', 'lufs', {0: 'Meter only', '-16': '−16 LUFS', '-23': '−23 LUFS', '-24': '−24 LUFS'}, d.bus?.lufs || 0)}
+       <small>Check the final mix within 1 LU of the chosen target.</small>`
+    : hidden('dialogueGain', d.dialogueGain) + hidden('bedGain', d.bedGain) +
+      hidden('duck', d.bus?.duck || 0) + hidden('lufs', d.bus?.lufs || 0);
+  return `<section class="panel stack"><h2>Balance</h2>${form('levels',
+    processing(d) + '<details class="stack"><summary>Mix options</summary>' + balance +
+    check('Write separate 24-bit character stems', 'stems', !!d.bus?.stems) +
+    '<small>Up to 32 full-length files. Character stems include take gains. Master balance is applied separately.</small></details>' +
+    '<small>Saving clears mix and delivery approvals. Rebuild the preview to hear changes.</small>' +
+    submit('Save levels', '')
+  )}</section>`;
+}
+
 function mix(e, lines, have) {
   const d = e.draft,
     r = e.results.mix,
@@ -268,7 +305,7 @@ function mix(e, lines, have) {
  <section class="panel stack"><div class="split"><h2>${r?.dialogueOnly ? 'Dialogue preview' : r ? 'English mix' : 'Build a mix'}</h2>${chip(e.includeMix ? 'Approved' : have + ' / ' + lines.length + ' takes', e.includeMix ? '' : 'neutral')}</div>
  ${
    !r
-     ? `<p>Keep dialogue and music separate until the final mix. A dry dialogue preview can be made with one selected take.</p>`
+     ? `<p>Keep dialogue and music separate until the final mix. Preview dialogue with one selected take.</p>`
      : `<video controls src="${file('mix', 'performance.mp4')}" preload="metadata" aria-label="Picture with the current English performance"></video>
  ${facts({ Peak: r.meter.truePeakDb + ' dBTP', Integrated: r.meter.lufs + ' LUFS', Placed: r.placed, Missing: r.missing.length })}
  ${r.dialogueOnly ? '<p class="warn">No approved music and effects. This is a dialogue-only preview.</p>' : ''}
@@ -307,11 +344,7 @@ function mix(e, lines, have) {
  <div>${button('Import stem', 'uploadBed')}<input type="file" id="effectsInput" accept=".wav,.flac" hidden></div>
  ${bed.length ? `<details ${!d.bed ? 'open' : ''}><summary>Choose stem</summary>${form('bed', select('Music and effects', 'asset', options(bed), d.bed?.asset || bed[0].id) + allowed() + reviewer() + check('I confirm the rights, absence of dialogue and full program alignment.', 'checked', false, true) + submit('Use stem'))}</details>` : ''}
  </section>
- ${d.bed ? `<section class="panel stack"><h2>Balance</h2>${form('levels', `<div class="grid keep">${control('Dialogue (dB)', 'dialogueGain', d.dialogueGain, -48, 12)}${control('M&E (dB)', 'bedGain', d.bedGain, -48, 12)}</div>` + '<details class="stack"><summary>Mix options</summary>'+
- control('Reduce effects under takes (dB)', 'duck', d.bus?.duck || 0,0,18)+
- select('Loudness check','lufs',{0:'Meter only','-16':'−16 LUFS','-23':'−23 LUFS','-24':'−24 LUFS'},d.bus?.lufs||0)+
- check('Write separate 24-bit character stems','stems',!!d.bus?.stems)+
- '<small>Up to 32 full-length files. Character stems include take gains. The master balance is applied separately. Targets check within 1 LU.</small></details>'+submit('Save levels', ''))}</section>` : ''}
+ ${d.bed || selected.length ? levels(d) : ''}
  </div></div>`;
 }
 export function voice(e) {
@@ -495,7 +528,21 @@ export function initVoice(ctx) {
         heard: !!p.heard,
       }),
     bed: (p) => done('bed', { ...p, checked: !!p.checked }),
-    levels: (p) => done('levels', { dialogueGain: Number(p.dialogueGain), bedGain: Number(p.bedGain), bus: { stems:!!p.stems,duck:+p.duck,lufs:+p.lufs } }),
+    levels: (p) => {
+      const effects = [];
+      for (let i = 0; Object.hasOwn(p, 'character' + i); i++) {
+        effects.push([p['character' + i], {
+          presence: Number(p['presence' + i]),
+          deess: Number(p['deess' + i]),
+          threshold: Number(p['threshold' + i]),
+        }]);
+      }
+      return done('levels', {
+        dialogueGain: Number(p.dialogueGain),
+        bedGain: Number(p.bedGain),
+        bus: { stems: !!p.stems, duck: +p.duck, lufs: +p.lufs, effects: Object.fromEntries(effects) },
+      });
+    },
     signMix: (p) =>
       done('signMix', { ...p, heard: !!p.heard, synced: !!p.synced, job: state.ep.versions.mix }),
   });
