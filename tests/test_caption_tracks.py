@@ -96,6 +96,28 @@ class Sidecars(unittest.TestCase):
         self.st.invalidate(self.ep, "conform")
         self.assertNotIn("captions", self.ep["draft"])
 
+    def test_team_review_separation(self):
+        import studio_access
+        from aiohttp.web import HTTPForbidden
+
+        token = studio_access.CURRENT.set(dict(id="Writer",role="editor"))
+        try:
+            self.change(**self.base)
+            key, = self.ep["draft"]["captions"]
+            for role in ("editor", "admin", "approver"):
+                studio_access.CURRENT.set(dict(id="Writer",role=role))
+                with self.assertRaises(HTTPForbidden):
+                    studio_access.action(self.st,self.ep["id"],"approveCaptions",{})
+            studio_access.CURRENT.set(dict(id="Independent",role="approver"))
+            studio_access.action(self.st,self.ep["id"],"approveCaptions",{})
+            self.approve(key)
+            self.assertEqual(self.ep["signatures"]["captions"][key]["reviewer"],"Independent")
+            self.assertNotIn("release",self.ep["signatures"])
+            studio_access.action(self.st,self.ep["id"],"withdrawCaptions",{})
+            self.change("withdrawCaptions",track=key)
+        finally:
+            studio_access.CURRENT.reset(token)
+
     def test_bad_rows(self):
         for bad in (
             dict(start=0),

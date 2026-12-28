@@ -373,6 +373,13 @@ def board(root, inbox, hosts, stop=None, config=None):
             item = await stream(req, store, key, rev, role)
         return web.json_response({"rev": item["rev"]}, status=201)
 
+    @routes.get("/v1/episodes/{key}/captions/{track}/{rev:[0-9]+}")
+    async def read_captions(req):
+        from .captions import export
+        ep = store.get(req.match_info["key"], int(req.match_info["rev"]))
+        data = export(ep, req.match_info["track"], req.query.get("draft") == "yes")
+        return web.json_response(data, headers={"Cache-Control":"no-store"})
+
     @routes.post("/v1/episodes/{key}/action")
     async def change(req):
         key = req.match_info["key"]
@@ -382,9 +389,6 @@ def board(root, inbox, hosts, stop=None, config=None):
         require(type(rev) is int, "Load the latest episode first.")
         ep = store.get(key, rev)
         studio_access.action(store, key, action, p)
-        if action == "exportCaptions":
-            from .captions import export
-            return web.json_response(export(ep,p.get("track"),p.get("draft")))
         if action == "previewMap":
             from .reconform import preview
             return web.json_response(preview(store, ep, p))

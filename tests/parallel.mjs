@@ -14,6 +14,13 @@ const ep = {draft, results:{conform:{clock}}};
 const srt = '1\r\n00:00:00,400 --> 00:00:01,200\r\n雨\r\n\r\n2\r\n00:00:01,200 --> 00:00:03,100\r\n风';
 for (const text of ['1','1\n\n2',srt.replace('雨','{\\an8}雨'),srt.replace('雨','a\u2028b')])
   assert.throws(()=>parseSidecar(text,clock), /cue 1/);
+const positioned = 'WEBVTT\n\n00:00:00.400 --> 00:00:02.000 line:85%\nName &amp; name\n\n00:00:00.500 --> 00:00:01.500 line:10%\n[Wind]\n';
+const windowClock = {lead:0,end:3000};
+assert.deepEqual(parseSidecar(positioned,windowClock,true).map(x=>[x.text,x.position]),
+  [['Name & name','bottom'],['[Wind]','top']]);
+assert.throws(()=>parseSidecar(positioned,windowClock));
+assert.throws(()=>parseSidecar(positioned.replace('85%','20%'),windowClock,true));
+assert.throws(()=>parseSidecar(positioned.replace('[Wind]','a'.repeat(501)),windowClock,true));
 const source = parseSidecar(srt,clock);
 draft.cues = compareTrack(ep,source,'source').cues;
 assert.equal(draft.cues[0].source,'雨');

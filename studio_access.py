@@ -112,7 +112,9 @@ def action(store, episode, name, fields):
     person = CURRENT.get()
     if person is None:
         return
-    if name != "approve":
+    if name == "withdrawCaptions" and person["role"] == "approver":
+        return
+    if name not in ("approve", "approveCaptions"):
         if person["role"] == "approver":
             deny()
         return
@@ -132,7 +134,8 @@ def action(store, episode, name, fields):
                 editors.add(actor["id"])
     if not editors or person["id"] in editors:
         deny()
-    fields["name"] = person["id"]
+    if name == "approve":
+        fields["name"] = person["id"]
 
 
 def capabilities():

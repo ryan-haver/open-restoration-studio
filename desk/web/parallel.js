@@ -19,6 +19,14 @@ export function parseSidecar(raw, c, allowOverlap = false) {
     if (!lines.length) throw bad();
     const times = lines.shift().split(' --> ');
     if (times.length !== 2) throw bad();
+    let position = 'bottom';
+    if (allowOverlap && vtt) {
+      const lane = times[1].match(/ line:(10|85)%$/);
+      if (lane) {
+        position = lane[1] === '10' ? 'top' : 'bottom';
+        times[1] = times[1].slice(0, lane.index);
+      }
+    }
     const [a, b] = times.map((value) => {
       const match = /^(\d\d):([0-5]\d):([0-5]\d)([.,])(\d{3})$/.exec(value);
       if (!match || match[4] !== (vtt ? '.' : ',')) throw bad();
@@ -38,6 +46,11 @@ export function parseSidecar(raw, c, allowOverlap = false) {
     const text = vtt
       ? wording.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
       : wording;
+    if (allowOverlap) {
+      if ([...text].length > 500 || /[{}]|<[^>]+>|-->/.test(text) ||
+          text.split('\n').some(line=>!line.trim())) throw bad();
+      return { in:a, out:b, text, position };
+    }
     if (text.length > 800) throw bad();
     return { in: a, out: b, text };
   });
