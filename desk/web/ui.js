@@ -26,6 +26,12 @@ export const stages = {
   take: 'Performance',
   mix: 'Mix and playback',
   master: 'Master and readback',
+  export_screening: 'Screening · MP4 / H.264',
+  export_preservation: 'Preservation · MKV / FFV1',
+  export_editing: 'Editing · MOV / ProRes HQ',
+  export_dnxhr: 'Editing · MOV / DNxHR HQ',
+  export_mxf: 'MXF · DNxHR or PAL MPEG-2',
+  export_frames: 'Image sequence · PNG',
 };
 export const active = (j) => ['running', 'queued', 'stopping'].includes(j.state);
 export const running = () => state.ep?.jobs.find(active);

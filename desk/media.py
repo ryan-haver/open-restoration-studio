@@ -607,6 +607,10 @@ def srt(rows):
 def run_stage(spec, out, report):
     from .picture import render
     from .master import mux
+    from .conversions import KINDS, convert
+
+    if spec["kind"] in KINDS:
+        return convert(spec, out, report)
     from . import language, sound
 
     return {

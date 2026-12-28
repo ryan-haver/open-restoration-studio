@@ -100,15 +100,17 @@ def export(folder, expected, dest, profile):
     pictures = [s for s in streams if s["codec_type"] == "video"]
     subs = [s for s in streams if s["codec_type"] == "subtitle"]
     tracks = meta["tracks"]
+    # The ASS sidecar is always optional inside the MKV. A styled release
+    # embeds it after SRT. No unmapped, duplicated or missing SRT streams.
+    embedded = ["subrip"] if "english.srt" in data["files"] else []
+    allowed = [embedded]
+    if embedded and "english.ass" in data["files"]:
+        allowed.append(["subrip", "ass"])
     require(
         len(pictures) == 1
         and len(streams) == 1 + len(tracks) + len(subs)
-        and len(subs) == len(data["files"]) - 1
-        and all(
-            {"subrip": "english.srt", "ass": "english.ass"}.get(s["codec_name"])
-            in data["files"]
-            for s in subs
-        ),
+        and [s["codec_name"] for s in subs] in allowed
+        and ("english.ass" not in data["files"] or "english.srt" in data["files"]),
         "Unmapped stream. Inspect the release before conversion.",
     )
     codecs = (

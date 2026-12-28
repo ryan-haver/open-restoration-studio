@@ -155,6 +155,8 @@ def panel(kind):
 
 
 def stopped(st, ep, job, state, detail, transient=False):
+    if job["kind"].startswith("export_"):
+        return
     if not ep.get("routing"):
         return
     key = ep["id"]

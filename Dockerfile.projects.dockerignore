@@ -26,3 +26,4 @@ tools/**
 !tools/workspace_snapshot.py
 !tools/import_cut.py
 !tools/review_media.py
+!tools/export_profile.py

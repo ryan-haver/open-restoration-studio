@@ -29,7 +29,7 @@ from .intake import inventory, pick, stream
 from .transfers import transfer
 from .runner import Runner
 from .store import Store
-from . import routing, master, continuity, handoff, operations
+from . import routing, master, continuity, handoff, operations, conversions
 from studio import serve_media
 import studio_access
 
@@ -381,7 +381,10 @@ def board(root, inbox, hosts, stop=None, config=None):
             return web.json_response(compare(store, ep, p.get("seq")))
         if action == "findTranslation":
             from .notes import memory
-            return web.json_response({"matches": memory(store, ep, p.get("source"), p.get("similar") is True)})
+            return web.json_response({"matches": memory(
+                store, ep, p.get("source"), p.get("similar") is True,
+                speaker=p.get("speaker", ""), kind=p.get("kind", "")
+            )})
         if action == "previewNotes":
             rows, receipt = continuity.preview(
                 store, ep, store.results(ep), p.get("item")
@@ -493,6 +496,46 @@ def board(root, inbox, hosts, stop=None, config=None):
                 if req.transport:
                     req.transport.close()
             return response
+
+    @routes.get("/v1/derivatives/{job}/{name}", allow_head=False)
+    async def derivative(req):
+        job = store.job(req.match_info["job"])
+        name = one(req.match_info["name"], ("derivative.zip", "conversion.json"))
+        require(job["kind"] in conversions.KINDS and job["state"] == "done",
+                "Choose a finished conversion.")
+        result = json.loads(job["result"])
+
+        def current():
+            ep = store.get(job["episode"], job["rev"])
+            require(fingerprint(ep) == job["fingerprint"], "Release changed. Convert it again.")
+            return ep
+
+        ep = current()
+        document = conversions.approved(ep, store.results(ep))
+        require(result["manifest"] == fingerprint(document)
+                and result["master"] == ep["versions"]["master"]
+                and result["approved"] is False, "Rebuild this review copy.")
+        source = store.job(result["master"])
+        for filename in ("verification.json", *document["files"]):
+            await verify(source, filename)
+        path = await verify(job, name)
+        current()
+        meta = result["files"][name]
+        response = web.StreamResponse(headers={
+            **HEADERS,
+            "Content-Disposition": f'attachment; filename="{job["kind"]}-{job["id"][:12]}-{name}"',
+            "Content-Type": "application/zip" if name.endswith(".zip") else "application/json",
+            "Content-Length": str(meta["size"]),
+        })
+        await response.prepare(req)
+        try:
+            await conversions.stream(path, meta, response.write, current)
+            await response.write_eof()
+        except (Problem, OSError, sqlite3.Error):
+            response.force_close()
+            if req.transport:
+                req.transport.close()
+        return response
 
     frame_limit = asyncio.Semaphore(2)
     intact = {}

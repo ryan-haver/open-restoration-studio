@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from studio_access import CURRENT
+from . import conversions
 
 from . import (
     treatments,
@@ -632,7 +633,7 @@ class Store:
             elif action == "fork":
                 job = self.job(p.get("id"))
                 require(
-                    job["episode"] == key and job["state"] == "done",
+                    job["episode"] == key and job["state"] == "done" and job["kind"] in STAGES,
                     "Select a completed version from this episode.",
                 )
                 prior = normalize(json.loads(job["inputs"]))
@@ -668,7 +669,10 @@ class Store:
             require(
                 not self.hold(), "Verify worker shutdown before processing more jobs."
             )
-            eligible(ep, one(kind, STAGES))
+            if kind in conversions.KINDS:
+                conversions.approved(ep, self.results(ep))
+            else:
+                eligible(ep, one(kind, STAGES))
             check = self.sql(
                 "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')",
                 key,
@@ -689,7 +693,7 @@ class Store:
                 encode(ep),
                 previous,
             )
-            if ep.get("routing"):
+            if ep.get("routing") and kind not in conversions.KINDS:
                 routing.route(
                     self,
                     key,
@@ -795,13 +799,14 @@ class Store:
                 target = safe(self.root, "editions", j["id"])
                 require(not target.exists(), "Edition already exists.")
                 folder.rename(target)
-                self.invalidate(ep, j["kind"])
-                ep["versions"][j["kind"]] = j["id"]
-                self.update(
-                    ep,
-                    "published",
-                    {"job": j["id"], "fingerprint": fingerprint(result)},
-                )
+                evidence = {"job": j["id"], "fingerprint": fingerprint(result)}
+                if j["kind"] in conversions.KINDS:
+                    # A derivative is never an approved input or a new episode revision.
+                    self.record(ep, "converted", evidence)
+                else:
+                    self.invalidate(ep, j["kind"])
+                    ep["versions"][j["kind"]] = j["id"]
+                    self.update(ep, "published", evidence)
             routing.stopped(self, ep, current, state, detail, transient)
             self.sql(
                 "UPDATE jobs SET state=?,ended=?,detail=?,result=?,progress=? WHERE id=? AND lease=?",

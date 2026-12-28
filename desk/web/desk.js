@@ -366,7 +366,7 @@ async function upload(fileData, role = 'source') {
 function history() {
   const e = state.ep;
   const items = e.jobs
-    .filter((j) => j.state === 'done')
+    .filter((j) => j.state === 'done' && !j.kind.startsWith('export_'))
     .map(
       (j) =>
         `<div class="split"><div><strong>${h(stages[j.kind])}</strong><p class="muted">${h(new Date(j.ended).toLocaleString())}</p></div>${button('Use a copy', 'fork', j.id, 'tight')}</div>`,

@@ -19,7 +19,7 @@ RUN apt-get update \
 COPY studio.py review_audio.py studio_access.py projects.py ./
 COPY web/ ./web/
 COPY desk/ ./desk/
-COPY tools/workspace_snapshot.py tools/import_cut.py tools/review_media.py ./tools/
+COPY tools/workspace_snapshot.py tools/import_cut.py tools/review_media.py tools/export_profile.py ./tools/
 RUN python -B -c "from desk.http import board; import sys; sys.path.insert(0, 'tools'); from import_cut import prepare"
 ARG STUDIO_BUILD=local
 ARG PYTHON_IMAGE

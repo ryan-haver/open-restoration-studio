@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import operations
+from . import operations, conversions
 
 from .core import APP, Problem, read, record, require, safe, digest
 
@@ -317,3 +317,8 @@ class Runner:
             st.finish(
                 j, "failed", "Could not publish this attempt. Check space and retry."
             )
+        if not self.fault and j["kind"] in conversions.KINDS and st.job_state(j["id"]) != "done":
+            try:
+                await asyncio.to_thread(conversions.clean_stage, st.root, j)
+            except (OSError, ValueError, KeyError, TypeError):
+                operations.event("conversion_cleanup_pending", trace=j["id"])

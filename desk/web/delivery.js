@@ -2,6 +2,7 @@ import { blocking } from './notes.js';
 import {
   $,
   state,
+  stages,
   h,
   chip,
   bytes,
@@ -46,6 +47,26 @@ export function blocked(e) {
   if (e.goal === 'dub' && !e.includeMix) return ['voice', 'Approve a complete English mix first'];
   return null;
 }
+function conversions(e) {
+  const choices = Object.fromEntries(Object.entries(stages).filter(([key]) => key.startsWith('export_')));
+  const files = e.jobs.filter(j => choices[j.kind] && j.state === 'done' && j.rev === e.rev).map(j => {
+    const url = '/v1/derivatives/' + j.id + '/';
+    return `<article class="stack small"><strong>${h(choices[j.kind])}</strong>
+      <small>${h(new Date(j.ended).toLocaleString())} · Checked copy, pending review</small>
+      <div class="actions">${link('Download converted ZIP', url + 'derivative.zip', 'tight')}
+      ${link('Conversion report', url + 'conversion.json', 'tight')}</div></article>`;
+  }).join('');
+  const limited = state.desk.team && !['admin', 'editor'].includes(state.desk.team.role);
+  return `<details><summary>Make another format</summary>
+    <p>Convert this approved master locally. Check the new copy in its destination player before use.</p>
+    <small>Each ZIP includes ${e.results.master.dub ? 'both audio tracks' : 'original audio'} as separate broadcast WAV files, ${e.goal !== 'picture' ? 'subtitle sidecars, ' : ''}checksums and a conversion report. PNG sequences have no embedded audio.</small>
+    <p class="advanced-only">Keeps the program clock. Editing uses ProRes HQ. MXF uses DNxHR HQ or intra MPEG-2 for anamorphic PAL. Verify recipient requirements separately.</p>
+    ${limited ? '<p>Ask an editor to queue a conversion.</p>' : running() ?
+      '<p>Wait for the active job. See Activity for progress or cancellation.</p>' :
+      form('convert', select('Output format', 'kind', choices, 'export_screening') + submit('Queue conversion'))}
+    </details>${files}`;
+}
+
 export function delivery(e) {
   const d = e.draft,
     b = state.desk,
@@ -65,7 +86,8 @@ export function delivery(e) {
   const bundle = s && e.packageDigest
     ? `<div class="stack small">
       ${link('Save delivery ZIP', '/v1/episodes/' + e.id + '/delivery/' + e.versions.master + '/' + e.rev + '/' + e.packageDigest, 'primary')}
-      <small>Approved MKV${eng ? ', SRT, ASS' : ''} and a checksum manifest. Excludes notes, source files and recordings outside the mix.</small>
+      <small>Approved MKV${eng ? (r.english?.assAvailable === false ? ', SRT' : ', SRT, ASS') : ''} and a checksum manifest. Excludes notes, source files and recordings outside the mix.</small>
+      ${conversions(e)}
       <details><summary>Verify the ZIP offline</summary>
       <p>Keep this manifest SHA-256 separate from the ZIP. Compare it using the local verification tool.</p>
       <code id="packageDigest">${h(e.packageDigest)}</code>
@@ -137,7 +159,8 @@ export function delivery(e) {
  ${r && !s ? `<div class="actions">${link('Revise picture', next(e, 'picture'), 'plain tight')}${eng ? link('Edit English', next(e, 'english'), 'plain tight') : ''}${dub ? link('Revise mix', next(e, 'voice'), 'plain tight') : ''}</div>` : ''}
  </aside></div>`;
 }
-export function initDelivery({ handlers, forms, save, render }) {
+export function initDelivery({ handlers, forms, save, render, run }) {
+  forms.convert = (p) => run(p.kind);
   handlers.destination = () => destination(state.ep);
   forms.delivery = async (p) => {
     const d = state.ep.draft;
