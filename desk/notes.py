@@ -166,6 +166,36 @@ def edit(st, ep, action, p):
         st.record(ep, action, receipt)
 
 
+def review_tasks(st, offset=0):
+    """Live assignments and explicit mentions. Keep comment text in the QC notebook."""
+    import re
+
+    require(type(offset) is int and 0 <= offset <= 2**31, "Choose a valid inbox page.")
+    me = author()
+    local = CURRENT.get() is None
+    mention = re.compile(r"(?<![a-zA-Z0-9@._-])@" + re.escape(me) + r"(?![a-zA-Z0-9@._-])")
+    tasks = []
+    for row in st.sql(
+        "SELECT e.project,e.id,n.body FROM episodes e JOIN notebooks n ON n.scope='qc.'||e.id"
+    ):
+        for item in json.loads(row["body"]):
+            if item["state"] == "closed":
+                continue
+            assigned = item["owner"] == me
+            tagged = not local and any(mention.search(entry["note"]) for entry in item["thread"])
+            if not (local or assigned or tagged):
+                continue
+            tasks.append(dict(
+                project=row["project"], episode=row["id"], id=item["id"],
+                track=item["track"], frame=item["frame"], state=item["state"],
+                severity=item["severity"], due=item["due"],
+                reason="Open" if local else "Assigned" if assigned else "Mentioned",
+            ))
+    tasks.sort(key=lambda t: (t["severity"] != "block", t["due"] or "9999-12-31", t["id"]))
+    return dict(format="studio-review-inbox-v1", total=len(tasks), offset=offset,
+                items=tasks[offset:offset + 50])
+
+
 def forecast(st, project):
     """Estimate outstanding single-worker work from comparable finished jobs."""
     pending = st.sql(

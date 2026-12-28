@@ -68,6 +68,7 @@ def audit(store, after):
             }
         )
     return {
+        "format": "studio-audit-v1",
         "events": records,
         "more": len(rows) > 200,
         "next": records[-1]["sequence"] if records else after,

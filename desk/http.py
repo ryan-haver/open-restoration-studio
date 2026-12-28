@@ -235,6 +235,12 @@ def board(root, inbox, hosts, stop=None, config=None):
         require(0 <= after <= 2**63 - 1, "Choose a valid audit cursor.")
         return web.json_response(operations.audit(store,after))
 
+    @routes.get("/v1/review-tasks")
+    async def review_tasks(req):
+        from .notes import review_tasks
+
+        return web.json_response(review_tasks(store, int(req.query.get("offset", "0"))))
+
     @routes.get("/v1/metrics")
     async def metrics(req):
         sample = operations.measure(store, runner, maintenance)

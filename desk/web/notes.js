@@ -1,6 +1,8 @@
 import {
   $,
   action,
+  api,
+  link,
   button,
   closeDialog,
   clock,
@@ -70,6 +72,7 @@ function bible(e) {
 
 const owner = (item) =>
   input('Assigned to', 'owner', item?.owner, 'maxlength="72"') +
+  (state.desk.team ? '<small>Enter an exact workspace ID or mention @ID in the note to add it to that person’s review inbox.</small>' : '') +
   input('Due', 'due', item?.due, 'type="date"');
 const note = (label) =>
   '<label>' + label + '<textarea required name="note" maxlength="600"></textarea></label>';
@@ -138,6 +141,39 @@ function bindMark(e) {
       svg.onpointermove(event);
     };
   };
+}
+
+async function inbox(offset) {
+  const data = await api('review-tasks?offset=' + Number(offset));
+  if (state.page !== 'activity') return;
+  const b = state.desk;
+  const projects = new Map(b.projects.map(p => [p.id, p.name]));
+  const episodes = new Map(b.episodes.map(e => [e.id, e.name]));
+  const panels = { captions: 'english', voice: 'voice', mix: 'voice', delivery: 'delivery', picture: 'picture' };
+  const items = data.items.map(item => {
+    const title = projects.get(item.project) + ' · ' + episodes.get(item.episode);
+    const url = '#episode/' + item.episode + '/' + panels[item.track] + '/' + item.id;
+    return `<article class="stack small"><strong>${h(title)}</strong>
+      <small>${h(item.reason)} · ${h(severity[item.severity])} · ${h(item.state)} ${item.due ? '· Due ' + h(item.due) : ''}</small>
+      ${link(tracks[item.track] + ' · frame ' + item.frame, url, 'tight')}</article>`;
+  });
+  openDialog('Review inbox', `<p>${data.total} open. ${b.team ?
+    'Assigned to you or mentioning your exact workspace ID.' : 'All findings in this local workspace.'}
+    Release holds appear first, then earlier due dates.</p>
+    ${items.join('')}<div class="actions">
+    ${offset >= 50 ? button('Previous page', 'reviewTasks', offset - 50) : ''}
+    ${data.total > Number(offset) + 50 ? button('Next page', 'reviewTasks', Number(offset) + 50) : ''}
+    ${button('Refresh inbox', 'reviewTasks', 0)}</div>`);
+}
+
+export function openFinding(id) {
+  const e = state.ep;
+  const index = e.issues.entries.findIndex(item => item.id === id);
+  if (index < 0) return toast('This finding is no longer available. Refresh your review inbox.');
+  issues(e);
+  const item = menu().querySelectorAll('details.finding')[index];
+  item.open = true;
+  item.querySelector('summary').focus();
 }
 
 function issues(e, from) {
@@ -263,6 +299,7 @@ export function initNotes({ handlers, forms, render }) {
   }
   Object.assign(handlers, {
     bible: () => bible(state.ep),
+    reviewTasks: inbox,
     quality: () => issues(state.ep),
     fromInspection: from => issues(state.ep, from),
     markFrame: () => $('[data-form=fileIssue]').loadMark(),

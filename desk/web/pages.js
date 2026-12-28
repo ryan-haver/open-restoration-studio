@@ -137,7 +137,7 @@ export function activity() {
         : 'One job runs at a time on this machine.',
       b.backup.busy
         ? ''
-        : button('Check worker', 'workerCheck') +
+        : button('Review inbox', 'reviewTasks') + button('Check worker', 'workerCheck') +
             (!b.team || b.team.role === 'admin' ? button('Backups', 'backup') : '') +
             ((b.team && !['admin', 'editor'].includes(b.team.role)) || b.hold || b.fault
               ? ''

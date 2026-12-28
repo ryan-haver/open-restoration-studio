@@ -36,7 +36,7 @@ import { initFlow, lead } from './flow.js';
 import { guide } from './guide.js';
 import { libraryChanged, refreshSeries, initSeries } from './series.js';
 import { download } from './timing.js';
-import { initNotes } from './notes.js';
+import { initNotes, openFinding } from './notes.js';
 import { editTools, initEdits } from './edits.js';
 import { capturing } from './capture.js';
 import { copyOriginal } from './transfers.js';
@@ -213,6 +213,12 @@ async function render(background = false, board = null) {
   document.body.dataset.ready = 'true';
   if (state.ep) {
     for (const f of el('#main form')) f.dataset.rev = state.ep.rev;
+    const finding = location.hash.split('/')[3];
+    if (finding && /^[a-f0-9]{32}$/.test(finding)) {
+      path = location.hash.split('/').slice(0, 3).join('/');
+      window.history.replaceState(null, '', path);
+      openFinding(finding);
+    }
   }
   schedule();
 }

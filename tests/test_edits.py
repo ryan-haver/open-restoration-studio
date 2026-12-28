@@ -346,11 +346,23 @@ class Edits(unittest.TestCase):
             severity="block",
             track="voice",
             bookRev=0,
-            note="Clipped",
+            owner="alex",
+            note="Clipped @lee please review",
         )
         self.assertEqual(before, self.st.get(self.key)["rev"])
         issues = notes.book(self.st, "qc." + self.key)
         key = issues["entries"][0]["id"]
+        from studio_access import CURRENT
+        for user, expected in (("alex", "Assigned"), ("lee", "Mentioned"), ("le", None)):
+            token = CURRENT.set({"role": "editor", "id": user})
+            try:
+                tasks = notes.review_tasks(self.st)
+                self.assertEqual(tasks["total"], int(expected is not None))
+                if expected:
+                    self.assertEqual(tasks["items"][0]["reason"], expected)
+                    self.assertNotIn("note", tasks["items"][0])
+            finally:
+                CURRENT.reset(token)
         self.edit("restorePoint", seq=point, checked=True)
         with self.assertRaisesRegex(Problem, "blocking QC"):
             self.edit("approve")
@@ -360,6 +372,7 @@ class Edits(unittest.TestCase):
         self.assertEqual(notes.blockers(self.st, self.key), 1)
         self.edit("replyIssue", bookRev=2, id=key, state="closed", note="Auditioned")
         self.assertEqual(notes.blockers(self.st, self.key), 0)
+        self.assertEqual(notes.review_tasks(self.st)["total"], 0)
 
     def test_revocation_and_bounded_history(self):
         ep = self.st.get(self.key)
