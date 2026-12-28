@@ -646,7 +646,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     closeDialog(true);
     await render();
   };
-  const change = (rows) => rep('cues', { cues: rows.sort((a, b) => a.in - b.in) });
+  const change = (rows, alignment) => rep('cues', { alignment, cues: rows.sort((a, b) => a.in - b.in) });
   initTiming(handlers, forms, change);
   initTracks(handlers, forms, change);
   handlers.persistCue = (_, btn) => {

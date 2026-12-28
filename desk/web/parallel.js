@@ -15,7 +15,8 @@ export function parseSidecar(raw, c) {
   return blocks.map((part, i) => {
     const lines = part.split('\n');
     if (/^\d+$/.test(lines[0])) lines.shift();
-    const bad = () => Error('Check plain text, clock, order and placement at line ' + (i + 1) + '.');
+    const bad = () => Error('Check plain text, clock, order and placement at cue ' + (i + 1) + '.');
+    if (!lines.length) throw bad();
     const times = lines.shift().split(' --> ');
     if (times.length !== 2) throw bad();
     const [a, b] = times.map((value) => {
@@ -24,7 +25,7 @@ export function parseSidecar(raw, c) {
       return ((+match[1] * 60 + +match[2]) * 60 + +match[3]) * 1000 + +match[5];
     });
     const wording = lines.join('\n').trim();
-    if (!wording || a < previous || a >= b || b > c.end || /[\x00-\x09\x0b-\x1f<>]|-->/.test(wording))
+    if (!wording || a < previous || a >= b || b > c.end || /[\x00-\x09\x0b-\x1f<>\u2028\u2029]|-->|\{\\|\\[Nnh]/.test(wording))
       throw bad();
     if (vtt && /&(?!(?:lt|gt|amp);)/.test(wording)) throw bad();
     previous = b;
@@ -81,7 +82,7 @@ export function compareTrack(e, track, mode) {
       }
       if (r[mode])
         throw Error('Cue ' + (i + 1) + ' already has different wording. Resolve it before pairing.');
-      if (mode === 'en' && (match.text.length > 500 || /<[^>]+>|[{}]|\\[Nnh]/.test(match.text)))
+      if (mode === 'en' && (match.text.length > 500 || /<[^>]+>|[{}\u2028\u2029]|\\[Nnh]/.test(match.text)))
         throw Error('Check English length or formatting at cue ' + (i + 1) + '.');
       next = { ...r, [mode]: match.text, uncertain: true };
     }
@@ -144,13 +145,14 @@ export function initTracks(handlers, forms, change) {
       '<p>' +
         rows.length +
         ' changes. ' +
-        (speech ? result.skipped + ' skipped. Only unique verbatim dialogue or narration is matched. ' : '') +
+        (speech ? result.skipped + ' skipped. Only unique verbatim dialogue or narration is matched. ' +
+          (e.results.transcript.review || []).length + ' flagged speech ranges. Check these in Local drafts. ' : '') +
         'Changed cues require review. Recheck dependent takes, mix and delivery.</p><div class="cues">' +
         rows.join('') +
         '</div>' +
         (rows.length ? button('Apply to working draft', 'acceptTrack') : ''),
     );
-    preview = { e, cues: result.cues };
+    preview = { e, rev:e.rev, cues: result.cues, transcript:speech ? e.versions.transcript : undefined };
   }
   forms.pairTrack = async ({ sidecar, column }) => {
     const e = state.ep;
@@ -167,7 +169,7 @@ export function initTracks(handlers, forms, change) {
     );
   };
   handlers.acceptTrack = () => {
-    if (!preview || preview.e !== state.ep) throw Error('Preview this revision again.');
-    return change(preview.cues);
+    if (!preview || preview.e !== state.ep || preview.rev !== state.ep.rev) throw Error('Preview this revision again.');
+    return change(preview.cues, preview.transcript);
   };
 }

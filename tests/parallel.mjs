@@ -4,6 +4,8 @@ const clock = {lead:400, end:5000};
 const draft = {cues:[]};
 const ep = {draft, results:{conform:{clock}}};
 const srt = '1\r\n00:00:00,400 --> 00:00:01,200\r\n雨\r\n\r\n2\r\n00:00:01,200 --> 00:00:03,100\r\n风';
+for (const text of ['1','1\n\n2',srt.replace('雨','{\\an8}雨'),srt.replace('雨','a\u2028b')])
+  assert.throws(()=>parseSidecar(text,clock), /cue 1/);
 const source = parseSidecar(srt,clock);
 draft.cues = compareTrack(ep,source,'source').cues;
 assert.equal(draft.cues[0].source,'雨');
@@ -24,6 +26,12 @@ assert.deepEqual(align.cues.map(c=>[c.id,c.in,c.en,c.uncertain]),[[0,520,'Rain &
 assert.equal(compareTrack(ep,[...speech,speech[0]],'speech').skipped,1);
 assert.throws(()=>compareTrack(ep,[speech[0]],'speech'));
 assert.throws(()=>compareTrack(ep,[speech[0],{...speech[1],out:5001}],'speech'));
+draft.cues[0].source = 'Café  time';
+draft.cues[1].kind = 'sign';
+const isolated = compareTrack(ep,[{...speech[0],text:'Cafe\u0301\ntime',out:1180},speech[1]],'speech');
+assert.deepEqual(isolated.changes.map(c=>c.n),[1]);
+draft.cues[0].source = '雨';
+draft.cues[1].kind = 'dialogue';
 draft.cues[1].source = '雨';
 assert.equal(compareTrack(ep,speech,'speech').skipped,2);
 console.log('Parallel captions, exact speech matching, collisions and duplicate refusal passed.');

@@ -72,15 +72,21 @@ function match(reference, patch, box) {
   if (!best || best.loss > 16) return { stop: 'Detail changed or became hidden' };
   if (Math.max(Math.abs(best.x - box.x), Math.abs(best.y - box.y)) === radius)
     return { stop: 'Motion reached the search limit' };
+  if (candidates[1]?.loss === best.loss) return { stop: 'Ambiguous match' };
   const other = candidates.find((c) => Math.max(Math.abs(c.x - best.x), Math.abs(c.y - best.y)) > 1);
   if (!other || other.loss - best.loss < 3) return { stop: 'Ambiguous match' };
   return best;
+}
+
+export function usedKeys(shot, except) {
+  return (shot.areas || []).reduce((n, r) => n + (r === except ? 0 : r.keys?.length || 0), 0);
 }
 
 export async function trackForward(region, shot, cuts, read) {
   const { x, y, w, h } = region;
   const previous = region.keys?.length ? region.keys : [{ frame: shot.first, x, y, w, h }];
   const keys = [];
+  const elsewhere = usedKeys(shot, region);
   let box = previous.at(-1);
   const stopped = (stop) => ({ previous, keys, stop });
   if (Math.min(box.w, box.h) < 8 || Math.max(box.w, box.h) > 512)
@@ -91,6 +97,7 @@ export async function trackForward(region, shot, cuts, read) {
     if (frame >= shot.end) return stopped('End of this shot.');
     if (cuts.includes(frame)) return stopped('Suggested cut at frame ' + frame + '. Check the boundary.');
     if (previous.length + keys.length >= 16) return stopped('Reached 16 motion keys.');
+    if (elsewhere + previous.length + keys.length >= 48) return stopped('Reached 48 keys in this shot.');
     if (!anchor) {
       anchor = last = template(await read(box.frame, box), box);
       if (!textured(anchor)) return stopped('Include more distinctive detail in the starting box.');

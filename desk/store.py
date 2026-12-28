@@ -651,7 +651,15 @@ class Store:
                 if action == "mode" and ep["draft"]["mode"] == "manual":
                     self.invalidate(ep, "transcript")
                 self.invalidate(ep, stage)
-                self.update(ep, action, {"digest": master_digest(ep)})
+                receipt = {"digest": master_digest(ep)}
+                if action == "cues" and p.get("alignment") is not None:
+                    require(
+                        "transcript" in results and ep["draft"]["mode"] != "manual"
+                        and p["alignment"] == ep["versions"].get("transcript"),
+                        "Preview alignment against the current transcript first.",
+                    )
+                    receipt["alignmentReference"] = p["alignment"]
+                self.update(ep, action, receipt)
         return ep
 
     def enqueue(self, key, rev, kind, previous=None):

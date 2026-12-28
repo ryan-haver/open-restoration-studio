@@ -1,4 +1,4 @@
-import { readPatch, trackForward } from './tracking.js';
+import { readPatch, trackForward, usedKeys } from './tracking.js';
 import { checklist, complete, initInspection } from './inspection.js';
 import {
   $,
@@ -526,12 +526,14 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
       const item = shot();
       if (p.targetRegion === 'new') {
         if (item.areas.length >= 16) throw Error('Use up to 16 regions in each shot.');
+        if (usedKeys(item) >= 48) throw Error('Use up to 48 motion keys across one shot.');
         item.areas.push({...r, feather: +p.feather, keys: [{frame:pos,x:r.x,y:r.y,w:r.w,h:r.h}]});
       } else {
         const region = item.areas[Number(p.targetRegion.slice(1))];
         const first = {frame:item.first,x:region.x,y:region.y,w:region.w,h:region.h};
         const keys = (region.keys || [first]).filter(k => k.frame !== pos);
         if (keys.length >= 16) throw Error('Use up to 16 motion keys per region.');
+        if (usedKeys(item, region) + keys.length >= 48) throw Error('Use up to 48 motion keys across one shot.');
         keys.push({frame:pos,x:r.x,y:r.y,w:r.w,h:r.h});
         region.keys = keys.sort((a,b) => a.frame-b.frame);
         const { x,y,w:width,h:height } = region.keys[0];

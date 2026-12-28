@@ -14,6 +14,14 @@ function image(xs, y = 15, brightness = 0) {
   return { pixels, width, height, left: 0, top: 0 };
 }
 
+const tie = await trackForward(box, shot, [], async frame => {
+  const patch = image([]);
+  for (let y = frame === 100 ? 15 : 14; y < 23; ++y)
+    for (let x = 20; x < 28; ++x) patch.pixels[y*80+x] = x%2 ? 180 : 80;
+  return patch;
+});
+assert.match(tie.stop,/Ambiguous/);
+assert.equal(tie.keys.length,0);
 const reads = [];
 const moving = async frame => {
   reads.push(frame);
@@ -29,6 +37,12 @@ assert.equal(box.keys, undefined);
 
 reads.length = 0;
 const stored = { ...box, keys: [key, path.keys[0]] };
+const packed = {...shot, areas: [stored, ...[16,16,13].map(n => ({keys:Array(n)}))]};
+const limited = await trackForward(stored, packed, [], moving);
+assert.match(limited.stop,/48 keys/);
+assert.equal(limited.keys.length,1);
+assert.deepEqual(reads,[101,102]);
+reads.length = 0;
 const cut = await trackForward(stored, shot, [103], moving);
 assert.deepEqual(reads, [101, 102]);
 assert.deepEqual(cut.keys, [path.keys[1]]);
