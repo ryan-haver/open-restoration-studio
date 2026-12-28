@@ -105,8 +105,10 @@ def inspect(listing=query):
     missing = []
     optional = []
     voice = []
+    tools = {}
     for flag, required in MANDATORY.items():
         present = names(listing("ffmpeg", flag), flag)
+        tools[flag] = present
         if flag == "-filters":
             from .treatments import REPAIRS
             voice = sorted({"equalizer", "acompressor", "deesser", "afftdn"} & present)
@@ -115,7 +117,26 @@ def inspect(listing=query):
     require(
         not missing, "Install a full FFmpeg build. Missing " + ", ".join(missing) + "."
     )
-    return dict(**versions, dvd=dvd, python=sys.version.split()[0], manual=True, repairs=optional, voiceFilters=voice)
+    formats = {
+        "screening": ("alac", "mp4"),
+        "editing": ("prores_ks", "mov"),
+        "dnxhr": ("dnxhd", "mov"),
+        "mxf": ("dnxhd", "mxf"),
+        "pal_mxf": ("mpeg2video", "mxf"),
+        "preservation": ("ffv1", "matroska"),
+        "frames": ("png", "image2"),
+    }
+    unavailable = {}
+    for profile, (encoder, container) in formats.items():
+        needs = []
+        if encoder not in tools["-encoders"]:
+            needs.append(encoder + " encoder")
+        if container not in tools["-muxers"]:
+            needs.append(container + " muxer")
+        if needs:
+            unavailable[profile] = ", ".join(needs)
+    return dict(**versions, dvd=dvd, python=sys.version.split()[0], manual=True,
+                repairs=optional, voiceFilters=voice, unavailableFormats=unavailable)
 
 
 if __name__ == "__main__":

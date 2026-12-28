@@ -205,7 +205,23 @@ def browser(root, channel):
 
     preserved = pcm(f)
     assert preserved == pcm(root / "example.mkv") and len(preserved) == 288000
+    # Reopen the independently restored archive after the browser and writer stop.
+    from zipfile import ZipFile
+    from desk.backup import restore
+
+    with tempfile.TemporaryDirectory(dir=root) as recovery:
+        target = Path(recovery) / "restored"
+        bundle, = (root / "workspace" / "backups").glob("*.zip")
+        restore(bundle, target, (root / "backup.sha256").read_text().strip())
+        converted, = (target / "editions").glob("*/derivative.zip")
+        with ZipFile(converted) as archive:
+            receipt = json.loads(archive.read("conversion.json"))
+            assert receipt["approved"] is False and receipt["profile"] == "screening"
+            assert receipt["inputManifest"] == (root / "manifest.sha256").read_text().strip()
+            for name, expected in receipt["files"].items():
+                assert hashlib.sha256(archive.read(name)).hexdigest() == expected
     result.update(
+        restoredConversion=True,
         decoded_frames=75,
         audio_samples=len(preserved) // 2,
         pcm=hashlib.sha256(preserved).hexdigest(),

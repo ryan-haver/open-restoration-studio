@@ -120,6 +120,8 @@ class TestDeployment(unittest.TestCase):
         )
         self.assertFalse(data["dvd"])
         self.assertTrue(data["manual"])
+        self.assertIn("alac", data["unavailableFormats"]["screening"])
+        self.assertNotIn("preservation", data["unavailableFormats"])
         for key in (
             "setts",
             "libx264",
@@ -130,6 +132,7 @@ class TestDeployment(unittest.TestCase):
             "ebur128",
             "hqdn3d",
             "blend",
+            "maskedmerge",
             "unsharp",
             "aformat",
             "asetpts",

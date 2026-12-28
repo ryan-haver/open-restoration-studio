@@ -157,6 +157,7 @@ def exercise(folder, label, cmd, use_out):
                 layouts.setdefault(screen, set()).add(width)
             if label.endswith("-projects"):
                 detail.update(
+                    restoredConversion=data["restoredConversion"],
                     decodedFrames=data["decoded_frames"],
                     audioSamples=data["audio_samples"],
                 )
@@ -308,7 +309,8 @@ def check_evidence(detail):
                 "placement",
                 "dry",
             }
-            if detail["decodedFrames"] != 75 or detail["audioSamples"] != 144000:
+            if (detail["decodedFrames"] != 75 or detail["audioSamples"] != 144000
+                    or detail.get("restoredConversion") is not True):
                 raise RuntimeError("Incomplete independent media decode.")
         if not required.issubset(detail["screens"]):
             raise RuntimeError("Browser screens missing.")

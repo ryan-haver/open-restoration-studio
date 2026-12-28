@@ -12,8 +12,12 @@ export function availability() {
   const registry = Object.entries(labels)
     .filter(([id]) => b.providers?.[id]?.available)
     .map(([, title]) => title);
+  const missing = Object.entries(c.unavailableFormats || {});
   return `<details class="capabilities"><summary>Local tools · ${bytes(b.available)} free</summary><p>Manual works on the CPU. ${c.dvd ? 'DVD navigation is installed. Choose a title and angle before processing.' : 'For DVDs, use a prepared movie or a workstation with DVD navigation.'}</p>
  ${facts({ FFmpeg: c.ffmpeg, FFprobe: c.ffprobe, Python: c.python, Registered: registry.join(', ') || 'No local AI models' })}
+ ${missing.length ? '<p>For more delivery options, install an FFmpeg build with these tools and restart Studio.</p>' +
+   facts(Object.fromEntries(missing)) : '<p>All six conversion profiles have local encoders and muxers. Check each release for stream compatibility.</p>'}
+ ${!registry.length ? '<p>Choose Manual or try the sample to work without models.</p>' : ''}
  <small>Model files are checked again at use. GPU picture, speech and translation run one job at a time. Registration does not approve output or voice rights.</small>
  </details>`;
 }

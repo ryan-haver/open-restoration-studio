@@ -49,6 +49,16 @@ export function blocked(e) {
 }
 function conversions(e) {
   const choices = Object.fromEntries(Object.entries(stages).filter(([key]) => key.startsWith('export_')));
+  const missing = { ...state.desk.features.unavailableFormats };
+  const { size, clock, masterBytes, streams } = e.results.master;
+  const pal = size.join('x') === '720x576' && clock.fps.join('/') === '25/1' &&
+    clock.aspect[0] * 576 !== clock.aspect[1] * 720;
+  if (pal) missing.mxf = missing.pal_mxf;
+  if (clock.audioRate !== 48000) missing.mxf = 'requires a 48 kHz original';
+  const ready = Object.fromEntries(Object.entries(choices).filter(([key]) => !missing[key.slice(7)]));
+  const unavailable = Object.entries(choices).filter(([key]) => missing[key.slice(7)]);
+  const estimate = masterBytes + size[0] * size[1] * clock.frames * 6 +
+    (streams || 1) * clock.audioSamples * 16;
   const files = e.jobs.filter(j => choices[j.kind] && j.state === 'done' && j.rev === e.rev).map(j => {
     const url = '/v1/derivatives/' + j.id + '/';
     return `<article class="stack small"><strong>${h(choices[j.kind])}</strong>
@@ -61,9 +71,12 @@ function conversions(e) {
     <p>Convert this approved master locally. Check the new copy in its destination player before use.</p>
     <small>Each ZIP includes ${e.results.master.dub ? 'both audio tracks' : 'original audio'} as separate broadcast WAV files, ${e.goal !== 'picture' ? 'subtitle sidecars, ' : ''}checksums and a conversion report. PNG sequences have no embedded audio.</small>
     <p class="advanced-only">Keeps the program clock. Editing uses ProRes HQ. MXF uses DNxHR HQ or intra MPEG-2 for anamorphic PAL. Verify recipient requirements separately.</p>
+    <p>Allow about ${bytes(estimate)} to start, plus space for the final ZIP. Estimate uses uncompressed frames and stereo sound. ${bytes(state.desk.available)} available.</p>
+    ${unavailable.map(([key, label]) => `<small>${h(label)} needs ${h(missing[key.slice(7)])}.</small>`).join('')}
     ${limited ? '<p>Ask an editor to queue a conversion.</p>' : running() ?
       '<p>Wait for the active job. See Activity for progress or cancellation.</p>' :
-      form('convert', select('Output format', 'kind', choices, 'export_screening') + submit('Queue conversion'))}
+      !Object.keys(ready).length ? '<p>Check Local tools in the Studio guide.</p>' :
+      form('convert', select('Output format', 'kind', ready, 'export_screening') + submit('Queue conversion'))}
     </details>${files}`;
 }
 
