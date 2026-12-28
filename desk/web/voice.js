@@ -134,7 +134,8 @@ function reviewDialog(t) {
   if (!t) throw Error('Choose a current take first.');
   const d = state.ep.draft;
   const prior = d.takeReviews?.[t.cue]?.[t.job];
-  const chosen = d.selected[t.cue]?.job === t.job;
+  const selection = d.selected[t.cue];
+  const chosen = selection?.job === t.job || selection?.parents?.includes(t.job);
   openDialog('Review take', form(
     'reviewTake',
     hidden('job', t.job) + hidden('cue', t.cue) +
@@ -147,7 +148,7 @@ function reviewDialog(t) {
     reviewer() +
     (prior ? '<small>To clear this review, remove the comment, choose Unrated and clear the pickup.</small>' : '') +
     '<small>Saving clears the active master and release approval. ' +
-    (chosen ? 'Changing the pickup status of this selected take also clears the mix and its approval. ' : '') +
+    (chosen ? 'Changing the pickup status of this take affects the selected performance and clears the mix and its approval. ' : '') +
     'Earlier editions remain in History.</small>' +
     submit('Save take review')
   ));
@@ -183,6 +184,7 @@ function compDialog(e,row) {
     '<details><summary>Fine adjustment · 48 samples per millisecond</summary>' +
     ['start','end','offset','fade'].map(key=>control('Extra samples · '+key,key+'Extra',0,0,47)).join('')+
     '</details><output id="compReadout" role="status"></output>'+
+    '<small>Preparing a new take clears the mix, master and their approvals. Recheck the selected performance before delivery.</small>' +
     input('Take name','session','Edited take','required maxlength="96"') + submit('Prepare edited take')));
   const f = $('[data-form=compTake]');
   const refresh = () => {

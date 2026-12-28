@@ -83,6 +83,18 @@ class TimelineTests(unittest.TestCase):
         items = d.get("pendingTiming", d)["selected"]
         return [items[uid]["start"] for uid in self.lines]
 
+    def test_held_parent_needs_review_before_retiming(self):
+        parent = code()
+        uid = self.lines[0]
+        d = self.ep["draft"]
+        d["selected"][uid]["parents"] = [parent]
+        d["takeReviews"] = {uid: {parent: {"pickup": True}}}
+        with self.st.db:
+            self.st.update(self.ep, "fixture", {})
+        with self.assertRaisesRegex(Problem, "source recordings"):
+            self.edit(track="linked", moves=self.moves(40))
+        self.assertEqual(self.st.get(self.ep["id"])["draft"], d)
+
     def test_slip_and_undo_keep_language_and_clear_mix(self):
         rev = self.ep["rev"]
         d = self.edit(track="takes", moves=self.moves(), slip=-57)

@@ -85,6 +85,11 @@ def apply(st, ep, p):
     require(timing or choices != d["selected"], "No timing changes to apply.")
     casting.spec_inputs(st, ep, "mix")
     if timing:
+        require(
+            not any(casting.pickup_requested(d, uid, parent)
+                    for uid, take in choices.items() for parent in take.get("parents", [])),
+            "Resolve pickup holds on the source recordings or replace the combined take before retiming.",
+        )
         d["cues"] = rows
         if d.get("imported") and d["originDraft"] == d["imported"]:
             d["originDraft"] = "edited-" + d["imported"]
