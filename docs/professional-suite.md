@@ -1,5 +1,7 @@
 # Professional restoration suite delivery plan
 
+[Remaining work, dependencies and release decisions](remaining-work.md)
+
 **Planning baseline** [b9dc33b](https://github.com/ryan-haver/open-restoration-studio/commit/b9dc33b29e6a1adda46c1f2e4a5751cf7ee9edbf) · [Existing workflows](professional-tools.md) · [Feature requirements](product-plan.md) · [Acceptance tests](suite-acceptance.md)
 
 **Release decision today** — supervised pilot. The [baseline run](https://github.com/ryan-haver/open-restoration-studio/actions/runs/52270050782) covers the existing product. The tables below define acceptance targets. See [implemented steps and open work](professional-tools.md#working-in-easy-and-advanced) for current scope. Running a software test does not sign off the corresponding milestone. Each numbered area carries forward the full requirements in the product plan. Retain working features and test them again as each gap closes.
