@@ -127,6 +127,10 @@ def project_copy(db, out, project):
             ).fetchone(),
             "Select an existing project.",
         )
+        require(
+            not source.execute("SELECT 1 FROM settings WHERE id='shutdown'").fetchone(),
+            "Resolve the worker shutdown hold before archiving a project.",
+        )
         dest.executescript(store.DDL + routing.SCHEMA + editorial.SCHEMA + notes.SCHEMA)
         tables = {
             r[0]
@@ -161,6 +165,8 @@ def project_copy(db, out, project):
 def catalog(root, inbox, *, database_copy=None, review_jobs=None, relink=False):
     files = {}
     folded = {}
+    digests = {}
+    candidates = None
     for name, signature in required(
         database_copy or safe(root, "production.sqlite3", file=True)
     ):
@@ -179,11 +185,15 @@ def catalog(root, inbox, *, database_copy=None, review_jobs=None, relink=False):
             from .intake import inventory
 
             matches = []
-            for item in inventory(inbox):
+            if candidates is None:
+                candidates = inventory(inbox)
+            for item in candidates:
                 if Path(item["name"]).suffix.lower() != Path(name).suffix.lower():
                     continue
                 candidate = safe(inbox, item["name"], file=True)
-                if digest(candidate) == signature:
+                if candidate not in digests:
+                    digests[candidate] = digest(candidate)
+                if digests[candidate] == signature:
                     matches.append(candidate)
             require(
                 len(matches) == 1,

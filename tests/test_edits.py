@@ -201,6 +201,42 @@ class Edits(unittest.TestCase):
         with self.assertRaises(Problem):
             restored.data("projects", private["id"])
 
+    def test_archive_hold_and_full_backup_visibility(self):
+        from desk import backup
+        from desk.core import code, record, now
+        from desk.maintenance import Maintenance
+        import os
+
+        with self.st.db:
+            self.st.sql("INSERT INTO settings VALUES ('shutdown','unresolved')")
+        with self.assertRaisesRegex(Problem, "shutdown hold"):
+            backup.create(
+                self.root,
+                self.root / "inbox",
+                self.root / "project.zip",
+                project=self.project,
+            )
+        m = Maintenance(self.st, self.root / "inbox")
+        for i in range(14):
+            key = code()
+            (m.target / (key + ".zip")).write_bytes(b"test")
+            path = m.target / (key + ".json")
+            record(
+                path,
+                dict(
+                    size=4,
+                    sha256=key,
+                    entries=2,
+                    created=now(),
+                    project=self.project if i else None,
+                ),
+            )
+            os.utime(path, (100 + i, 100 + i))
+        recent = m.summary()["recent"]
+        self.assertEqual(len(recent), 13)
+        self.assertIsNone(recent[-1]["project"])
+        self.assertTrue(all(x["project"] for x in recent[:-1]))
+
     def test_project_forecast(self):
         from desk import notes
         from desk.core import code, encode

@@ -38,9 +38,11 @@ class Maintenance:
         recent = []
         for entry in sorted(
             self.target.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True
-        )[:12]:
+        ):
             try:
                 doc = read(safe(self.target, entry.name, file=True))
+                if len(recent) >= 12 and doc.get("project"):
+                    continue
                 key = ident(entry.stem)
                 if (
                     safe(self.target, key + ".zip", file=True).stat().st_size
@@ -56,6 +58,8 @@ class Maintenance:
                             project=doc.get("project"),
                         )
                     )
+                    if len(recent) >= 12 and any(not r["project"] for r in recent):
+                        break
             except (OSError, ValueError, TypeError, KeyError):
                 continue
         return dict(current=self.state, busy=self.busy, recent=recent)

@@ -147,7 +147,7 @@ export function backups(b) {
  ${recent
    .slice(1)
    .map((x) =>
-     link(scope(x)+' · '+new Date(x.created).toLocaleString() + ' · ' + bytes(x.size), '/v1/backups/' + x.id, 'plain tight'),
+     '<div>'+link(scope(x)+' · '+new Date(x.created).toLocaleString() + ' · ' + bytes(x.size), '/v1/backups/' + x.id, 'plain tight')+'<code>'+h(x.sha256)+'</code></div>',
    )
    .join('')}
  </details>`
