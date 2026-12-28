@@ -2,7 +2,7 @@
 
 [Delivery plan and feature tests](professional-suite.md) · [Current qualification](qualification.md) · [Contributor setup](../CONTRIBUTING.md)
 
-This document specifies future tests. The existing release checks remain required. Use one register per candidate revision. Split multi-part requirements into separately testable actions, for example D2 export, import and independent readback for each supported format. Passing a single example does not close an entire area.
+The release checks now run Practice and Projects in isolated Easy and Advanced workspaces. They compare completed journeys, screen coverage and deterministic media observations. Review checks both directions of a view change while looping. The full matrix below remains the acceptance target. The existing release checks remain required. Use one register per candidate revision. Split multi-part requirements into separately testable actions, for example D2 export, import and independent readback for each supported format. Passing a single example does not close an entire area.
 
 ## Test every user action in both views
 
@@ -23,7 +23,7 @@ For each action run all applicable cells plus Easy → Advanced → Easy and the
 
 ## First browser test
 
-Extend [Review recovery](../tests/recovery.cjs). Its existing two-view accessibility loop ends in Advanced, where it starts the navigation test. Run the whole journey separately in each view.
+[Review recovery](../tests/recovery.cjs) runs navigation separately in both views. Keep the following checks as regression requirements.
 
 - Open the same subtitle fixture at frame 27. Choose Previous and verify frame 26. Start and stop the cue loop without changing views. Go Home and choose Next. Expect frame 26.
 - Select a filter that hides intervening cues. Verify both directions skip hidden lines and the boundary message keeps the playhead still. Disable character shortcuts and repeat with labeled controls and keyboard focus.
