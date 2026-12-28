@@ -1,7 +1,23 @@
 /** In-memory series fixture. No server, browser, user project or filesystem output. */
 import assert from 'node:assert/strict';
 import { libraryChanged, projectCounts, projection, series, remaining } from '../desk/web/series.js';
-import { state } from '../desk/web/ui.js';
+import { api, state } from '../desk/web/ui.js';
+
+// Lost write confirmations must not be accepted or replayed.
+const originalFetch = globalThis.fetch;
+try {
+  for (const payload of ['{', '{}', 'null']) {
+    let submissions = 0;
+    globalThis.fetch = async () => {
+      submissions++;
+      return new Response(payload);
+    };
+    await assert.rejects(api('projects', { name: 'Test' }), /Could not confirm/);
+    assert.equal(submissions, 1);
+  }
+} finally {
+  globalThis.fetch = originalFetch;
+}
 
 const episodes = Array.from({ length: 78 }, (_, i) => ({
   id: String(78 - i),
@@ -48,6 +64,12 @@ assert.equal(libraryChanged(library, changed), false);
 changed.jobs[0].state = 'failed';
 assert.equal(libraryChanged(library, changed), true);
 changed.jobs[0].state = 'running';
+const approved = changed.episodes.find(e => e.id === '4');
+const release = approved.signatures.release;
+delete approved.signatures.release;
+assert.equal(libraryChanged(library, changed), true);
+approved.signatures.release = release;
+assert.equal(libraryChanged(library, changed), false);
 delete changed.episodes.find(e => e.id === '4').versions.master;
 assert.equal(libraryChanged(library, changed), true);
 const totals = projectCounts(library);

@@ -51,7 +51,8 @@ export function libraryChanged(before, after) {
       const next = after.episodes[i];
       return e.id !== next.id || e.rev !== next.rev || e.route?.state !== next.route?.state ||
         e.route?.blocked !== next.route?.blocked || e.route?.panel !== next.route?.panel ||
-        e.route?.detail !== next.route?.detail || e.versions.master !== next.versions.master;
+        e.route?.detail !== next.route?.detail || e.versions.master !== next.versions.master ||
+        Boolean(e.signatures.release) !== Boolean(next.signatures.release);
     }) ||
     before.jobs.some((j, i) => j.id !== after.jobs[i].id || j.state !== after.jobs[i].state);
 }

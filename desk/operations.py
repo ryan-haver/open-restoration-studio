@@ -124,7 +124,7 @@ def measure(store, runner, maintenance):
         "completed_jobs_24h": completed,
         "revoked_releases_24h": revoked,
         "seconds_since_progress": max(0, int(time.monotonic() - last_progress))
-        if counts["running"] and last_progress is not None
+        if (counts["running"] or counts["stopping"]) and last_progress is not None
         else 0,
         "gpu_sampled_peak_bytes": getattr(runner, "gpu_peak", -1),
         "latest_local_backup_age_seconds": min(

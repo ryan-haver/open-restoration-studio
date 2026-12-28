@@ -19,24 +19,11 @@ from studio import ID, Project
 def captions(path, key, origin, duration):
     if not path:
         return []
-    fields = path.read_text(encoding="utf-8-sig").replace("\r", "").strip()
-    pattern = re.compile(r"(\d\d+):([0-5]\d):([0-5]\d)[,.](\d{3})")
-
-    def millis(stamp):
-        match = pattern.fullmatch(stamp.strip())
-        ensure(match, "Use plain SRT times with milliseconds.")
-        h, m, s, ms = map(int, match.groups())
-        return ((h * 60 + m) * 60 + s) * 1000 + ms
+    from desk.srt import entries
 
     rows = []
     end = origin
-    for n, raw in enumerate(re.split(r"\n[ \t]*\n", fields), 1):
-        lines = raw.splitlines()
-        if lines and lines[0].isdecimal():
-            lines.pop(0)
-        ensure(len(lines) > 1 and lines[0].count("-->") == 1, f"Invalid SRT block {n}")
-        start, stop = (millis(part) for part in lines[0].split("-->"))
-        en = "\n".join(lines[1:]).strip()
+    for n, (start, stop, en) in enumerate(entries(path), 1):
         ensure(
             en and not re.search(r"<[^>]+>|\{\\", en),
             f"Provide a plain English export for cue {n}",

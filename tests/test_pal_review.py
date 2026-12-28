@@ -8,10 +8,50 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from desk import media, practice
+from desk import language, media, practice
 from desk.core import digest
 
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "import_cut.py"
+
+
+class CaptionImport(unittest.TestCase):
+    def test_same_cue_boundaries_and_diagnostics_in_both_importers(self):
+        from unittest.mock import patch
+
+        with patch.object(sys, "path", [str(TOOL.parent), *sys.path]):
+            from import_cut import captions
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "draft.srt"
+            clock = dict(lead=100, end=3000)
+            readers = (
+                lambda: language.parse_srt(path, clock),
+                lambda: captions(path, "cut", clock["lead"], clock["end"]),
+            )
+            first = "\n 1 \n00:00:00,100 --> 00:00:01,000\nFirst\nline"
+            second = "00:00:02.000 --> 00:00:03.000\nNext"
+            path.write_text(
+                first + "\n \n\n\n" + second, encoding="utf-8-sig", newline="\r\n"
+            )
+            for read in readers:
+                self.assertEqual(
+                    [(r["in"], r["out"], r["en"]) for r in read()],
+                    [(100, 1000, "First\nline"), (2000, 3000, "Next")],
+                )
+            for bad, reason in (
+                (first + "\n2\n" + second, "line 7"),
+                (first + "\n" + second, "line 6"),
+                (" \n", "empty"),
+                ("00:00:00,111 --> 00:00:00,222\n", "time range"),
+            ):
+                path.write_text(bad, encoding="utf8")
+                for read in readers:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        read()
+            path.write_bytes(b"\xff")
+            for read in readers:
+                with self.assertRaisesRegex(ValueError, "UTF-8"):
+                    read()
 
 
 @unittest.skipUnless(

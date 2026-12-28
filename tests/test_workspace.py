@@ -72,6 +72,48 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
             "X-Review-Revision": self.proj.revision,
         }
 
+    async def test_batch_partial_failure_duplicate_and_retry(self):
+        from desk.core import Problem
+        from desk.intake import inventory
+
+        inbox = self.root / "inbox"
+        for file, data in (
+            ("a.mkv", b"first"),
+            ("b.mkv", b"second"),
+            ("c.mkv", b"first"),
+        ):
+            (inbox / file).write_bytes(data)
+        ids = [item["id"] for item in inventory(inbox)]
+        project = self.store.project(
+            dict(name="Show", mode="manual", language="English")
+        )
+        url = f"/v1/projects/{project['id']}/import"
+        attach = self.store._attach
+
+        def reject_second(key, rev, asset):
+            ep = attach(key, rev, asset)
+            if asset["file"] == "b.mkv":
+                raise Problem("Interrupted attachment")
+            return ep
+
+        async def submit():
+            result = await self.client.post(
+                url, headers=self.headers("writer"), json={"ids": ids}
+            )
+            self.assertEqual(result.status, 201)
+            return await result.json()
+
+        with patch.object(self.store, "_attach", side_effect=reject_second):
+            result = await submit()
+        self.assertEqual([x["name"] for x in result["added"]], ["a"])
+        self.assertEqual([x["name"] for x in result["issues"]], ["b.mkv", "c.mkv"])
+        self.assertEqual(len(self.store.overview()["episodes"]), 1)
+        result = await submit()
+        self.assertEqual([x["name"] for x in result["added"]], ["b"])
+        self.assertEqual(len(result["issues"]), 2)
+        self.assertEqual(len(self.store.overview()["episodes"]), 2)
+        self.assertEqual(self.store.sql("SELECT count(*) FROM assets").fetchone()[0], 2)
+
     async def test_invalid_config_fails_closed(self):
         with patch.dict(os.environ, STUDIO_TEAM_FILE=str(self.root / "missing")):
             self.assertRaises(ValueError, studio_access.middleware)

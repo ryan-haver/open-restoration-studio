@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from desk import casting, detail, routing
-from desk.core import Problem, code, encode
+from desk import casting, detail, master, routing
+from desk.core import Problem, code, encode, master_digest
 from desk.store import Store
 
 
@@ -83,13 +83,62 @@ class Dashboard(TestCase):
             self.st.update(ep, "rename", {})
         self.assertEqual(self.cards()[0]["name"], "Keep")
 
-    def test_job_evidence_rechecked_without_revision_change(self):
-        job = self.job("master", dict(masterSha256="e" * 64))
+    def approved(self):
+        result = dict(
+            passed=True,
+            masterSha256="e" * 64,
+            masterBytes=123,
+            files={
+                "master.mkv": dict(sha="e" * 64, size=123),
+                "verification.json": dict(sha="d" * 64),
+            },
+            goal="picture",
+            decisions=master.signed_inputs(self.ep),
+        )
+        job = self.job("master", result)
         self.ep["versions"]["master"] = job
-        self.ep["signatures"]["release"] = dict(verification="checked", file="e" * 64)
+        self.ep["signatures"]["release"] = dict(
+            digest=master_digest(self.ep),
+            verification="d" * 64,
+            file="e" * 64,
+            rightsConfirmed=True,
+            tracksChecked=True,
+        )
         with self.st.db:
             self.st.update(self.ep, "release", {})
         self.assertIn("release", self.cards()[0]["signatures"])
+        return job, result
+
+    def test_approval_requires_matching_files_and_decisions_on_every_refresh(self):
+        job, result = self.approved()
+        for changed in (
+            dict(masterBytes=321),
+            dict(masterSha256="b" * 64),
+            dict(passed=False),
+            dict(goal="dub"),
+            dict(decisions="x"),
+            dict(files=result["files"] | {"verification.json": dict(sha="f" * 64)}),
+        ):
+            with self.subTest(change=changed), self.st.db:
+                self.st.sql(
+                    "UPDATE jobs SET result=? WHERE id=?", encode(result | changed), job
+                )
+            for row in (self.cards()[0], self.st.get(self.ep["id"])):
+                self.assertNotIn("release", row["signatures"])
+        with self.st.db:
+            self.st.sql("UPDATE jobs SET result=? WHERE id=?", encode(result), job)
+        self.assertIn("release", self.cards()[0]["signatures"])
+
+    def test_stale_input_signature_is_not_an_approval(self):
+        self.approved()
+        self.ep["draft"]["styled"] = True
+        with self.st.db:
+            self.st.update(self.ep, "edit", {})
+        for row in (self.cards()[0], self.st.get(self.ep["id"])):
+            self.assertNotIn("release", row["signatures"])
+
+    def test_job_evidence_rechecked_without_revision_change(self):
+        job, _ = self.approved()
         with self.st.db:
             self.st.sql("UPDATE jobs SET state='failed' WHERE id=?", job)
         self.assertEqual(self.st.job_state(job), "failed")

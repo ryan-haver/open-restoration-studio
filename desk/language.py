@@ -114,35 +114,9 @@ def timing(row, c):
 def parse_srt(path, clock):
     from .store import validate_cues
 
-    data = path.read_text(encoding="utf-8-sig").strip()
-    pattern = re.compile(r"(\d{2}):([0-5]\d):([0-5]\d)[,.](\d{3})")
+    from .srt import entries
 
-    def at(value):
-        m = pattern.fullmatch(value.strip())
-        require(m, "Use a plain UTF-8 SRT with millisecond timestamps.")
-        h, m, s, v = map(int, m.groups())
-        return ((h * 60 + m) * 60 + s) * 1000 + v
-
-    result = []
-    blocks = re.split(r"\n(?:[ \t]*\n)+", data)
-    offset = 0
-    for i, raw in enumerate(blocks, 1):
-        block_start = data.index(raw, offset)
-        offset = block_start + len(raw)
-        lines = raw.split("\n")
-        numbered = lines[0].strip().isdecimal()
-        if numbered:
-            lines.pop(0)
-        require(
-            len(lines) >= 2 and lines[0].count("-->") == 1,
-            f"Check the time range of subtitle {i}.",
-        )
-        a, b = map(at, lines[0].split("-->"))
-        for index, line in enumerate(lines[1:], 1):
-            if re.match(r"^\s*\d+:\d+:\d+.*?-->", line):
-                n = data.count("\n", 0, block_start) + int(numbered) + index + 1
-                raise Problem(f"Missing blank line before the subtitle at line {n}.")
-        result.append({"in": a, "out": b, "en": "\n".join(lines[1:])})
+    result = [{"in": a, "out": b, "en": en} for a, b, en in entries(path)]
     return validate_cues(result, clock["end"], clock["lead"])
 
 

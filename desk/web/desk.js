@@ -131,6 +131,7 @@ async function tick() {
         (now &&
           (now.rev !== state.ep.rev ||
             now.versions.master !== state.ep.versions.master ||
+            Boolean(now.signatures.release) !== Boolean(state.ep.signatures.release) ||
             now.route?.state !== state.ep.route?.state ||
             now.route?.detail !== state.ep.route?.detail)) ||
         (!old && job && (active(job) || job.id !== state.ep.jobs[0]?.id || job.state !== state.ep.jobs[0]?.state))
@@ -209,6 +210,38 @@ async function render(background = false, board = null) {
     for (const f of el('#main form')) f.dataset.rev = state.ep.rev;
   }
   schedule();
+}
+// Only navigation retries reads. A lost write response must never replay a command.
+async function openPage() {
+  const loading = render();
+  const serial = token;
+  try {
+    await loading;
+  } catch (error) {
+    if (serial !== token || state.offline) return;
+    if (menu().open || capturing() || uploads || $('[data-edited]')) {
+      window.history.replaceState(null, '', path || '#home');
+      showError(error);
+      schedule();
+      return;
+    }
+    clearTimeout(ticker);
+    state.desk = null;
+    state.ep = null;
+    state.pending = state.transient = false;
+    document.body.removeAttribute('data-ready');
+    $('#signal').textContent = 'Disconnected';
+    $('#signal').classList.add('warning');
+    for (const id of ['#queueNotice', '#storage', '#jobs']) $(id).textContent = '';
+    showError(error);
+    $('#main').innerHTML = `<section class="panel stack">
+      <h1>Couldn’t open this workspace</h1>
+      <p>Check that Projects is running, then try loading this page again.</p>
+      <div class="actions">${button('Retry connection', 'retryPage', '', 'primary')}
+      ${location.hash && location.hash !== '#home' ? link('Back to Projects', '#home') : ''}</div>
+    </section>`;
+    $('#main [data-act="retryPage"]').focus();
+  }
 }
 function go(to) {
   if (location.hash === to) return render();
@@ -295,15 +328,13 @@ async function upload(fileData, role = 'source') {
     req.upload.onprogress = (ev) => {
       if (ev.lengthComputable) status.querySelector('progress').value = (100 * ev.loaded) / ev.total;
     };
+    req.responseType = 'json';
     req.onload = () => {
-      if (req.status === 201) resolve();
-      else {
-        let msg = 'The upload could not be saved.';
-        try {
-          msg = JSON.parse(req.responseText).error || msg;
-        } catch {}
-        reject(Error(msg));
-      }
+      if (req.status !== 201) {
+        reject(Error(req.response?.error || 'The upload could not be saved.'));
+      } else if (!Number.isInteger(req.response?.rev) || req.response.rev <= e.rev) {
+        reject(Error('Upload confirmation was incomplete. Check episode media before retrying.'));
+      } else resolve();
     };
     req.onabort = () => reject(Error('Transfer stopped. Choose the original to retry.'));
     req.onerror = () => reject(Error('Transfer failed. Check the local workspace.'));
@@ -329,6 +360,7 @@ function history() {
   );
 }
 const handlers = {
+  retryPage: openPage,
   help: guide,
   switchWorkspace: quickSwitch,
   workerCheck,
@@ -507,6 +539,7 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act]');
   if (!t) return;
   const name = t.dataset.act;
+  if (!state.desk && name !== 'retryPage') return toast('Reconnect to Projects first.');
   if (name === 'stopUpload') {
     uploads?.abort();
     return;
@@ -591,6 +624,6 @@ window.addEventListener('hashchange', () => {
   }
   if (menu().open) menu().dispatchEvent(new Event('discard'));
   closeDialog(true);
-  render().catch(showError);
+  openPage();
 });
-render().catch(showError);
+openPage();

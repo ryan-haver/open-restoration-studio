@@ -1,15 +1,44 @@
 """Worker capacity checks remain advisory. Recovery requires an explicit resume."""
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from desk import practice, providers
+from desk import operations, practice, providers
 from desk.core import Problem
 from desk.store import Store
 
 
 class WorkerStatus(TestCase):
+    def test_stopping_worker_keeps_progress_age_until_finished(self):
+        from unittest.mock import Mock
+
+        with TemporaryDirectory() as root, closing(Store(Path(root))) as st:
+            ep = practice.create(st, b"probe fixture")
+            key = st.enqueue(ep["id"], ep["rev"], "probe")
+            job = st.claim()
+            runner = Mock(fault=None, stopping=False, last_progress=10)
+            runner.task.done.return_value = False
+            maintenance = Mock(busy=False)
+            maintenance.summary.return_value = dict(recent=[], current=None)
+            with patch("desk.operations.time.monotonic", return_value=2010):
+                st.cancel(key)
+                self.assertEqual(st.job_state(key), "stopping")
+                self.assertEqual(
+                    operations.measure(st, runner, maintenance)[
+                        "seconds_since_progress"
+                    ],
+                    2000,
+                )
+                st.finish(job, "cancelled", "Stopped")
+                self.assertEqual(
+                    operations.measure(st, runner, maintenance)[
+                        "seconds_since_progress"
+                    ],
+                    0,
+                )
+
     def test_manual_and_cpu_voice_skip_gpu(self):
         with patch("desk.providers.vram") as gpu:
             for configs in ({}, {"kokoro": {}}):

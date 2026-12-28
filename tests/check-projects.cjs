@@ -170,7 +170,27 @@ const run = async () => {
     await click(name);
   };
   try {
-    await load('home');
+    if (process.argv[5] === 'practice') {
+      const desk = base + '/v1/desk';
+      let requests = 0;
+      await p.route(desk, route => {
+        assert.equal(route.request().method(), 'GET');
+        if (++requests === 1) return route.abort('failed');
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"projects":' });
+      });
+      await p.goto(base + '/');
+      const retry = p.getByRole('button', { name: 'Retry connection' });
+      await retry.waitFor({ state: 'visible' });
+      assert(await retry.evaluate(node => node === document.activeElement));
+      await retry.press('Enter');
+      await p.getByRole('alert').filter({ hasText: 'incomplete reply' }).waitFor();
+      assert.equal(requests, 2);
+      await p.unroute(desk);
+      await retry.click();
+      await show('[data-ready=true]');
+      assert(await p.locator('#alert').isHidden());
+      events.push('recover initial disconnect and unreadable response by retrying the page');
+    } else await load('home');
     if (process.argv[5] === 'practice') {
       await require('./practice-client.cjs')({p, root, base, events, sizes, click, show, approvePicture});
       assert.deepEqual(errors, []);

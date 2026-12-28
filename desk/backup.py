@@ -177,13 +177,20 @@ def check_contents(root):
     from .store import normalize
 
     db = safe(root, "production.sqlite3", file=True)
+    # A DVD image can supply many titles. Reuse only the exact same
+    # path and verified digest within this readback of the restored tree.
+    checked_inbox = set()
     for name, sha in required(db):
+        if name.startswith("inbox/") and (name, sha) in checked_inbox:
+            continue
         f = safe(root, *clean(name), file=True)
         if sha:
             require(
                 digest(f) == sha,
                 "Restore readback failed. Keep the previous workspace.",
             )
+            if name.startswith("inbox/"):
+                checked_inbox.add((name, sha))
     with dbfile(db) as con:
         episodes = 0
         released = 0

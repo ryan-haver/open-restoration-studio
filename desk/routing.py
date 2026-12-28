@@ -390,11 +390,8 @@ def stage_uploads(st, specs, project, inspect):
     project = st.data("projects", project)
     added = []
     for item in specs:
-        e = st.episode(
-            project["id"], dict(name=Path(item["file"]).stem[:100].strip() or "Episode")
-        )
-        item["episode"] = e["id"]
-        e = st.asset(e["id"], e["rev"], item)
+        name = Path(item["file"]).stem[:100].strip() or "Episode"
+        e = st.import_source(project["id"], name, item)
         msg = "Check the program before starting."
         if inspect and not item["file"].lower().endswith(".iso"):
             try:
@@ -402,5 +399,7 @@ def stage_uploads(st, specs, project, inspect):
                 msg = "Analysis queued"
             except Problem as exc:
                 msg = str(exc)
+            except OSError:
+                msg = "Source saved. Check available space and start analysis again."
         added.append(dict(episode=e["id"], name=e["name"], detail=msg))
     return added

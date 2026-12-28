@@ -38,7 +38,11 @@ def checks(browsers, profiles, suite=False):
     for test in ("desk_proofs", "desk_regression", "picture_alignment", "master_cases"):
         yield test, [*py, f"tests/{test}.py"], True
     if suite:
-        yield "picture_cases", [*py, "tests/picture_cases.py", "--cases", "normal"], True
+        yield (
+            "picture_cases",
+            [*py, "tests/picture_cases.py", "--cases", "normal"],
+            True,
+        )
         yield "dialogue_cases", [*py, "tests/dialogue_cases.py"], True
     for browser in dict.fromkeys(browsers):
         cmd = [*py, "tests/desk_cases.py", "--browser", browser]
@@ -136,8 +140,30 @@ def exercise(folder, label, cmd, use_out):
         )
     elif use_out:
         data = json.loads((proof / "passed.json").read_bytes())
-        if label.endswith(("-projects", "-practice")):
+        if label == "desk_proofs":
+            detail["workerChecks"] = data["passed"]
+        elif label == "desk_regression":
             detail.update(
+                readback=data["passed"],
+                leadMs=data["lead"],
+                shutdownHeld=data["preserved_shutdown_failure"]
+                and data["refused_retry_and_resume"],
+                subtitleChecks=data["no_blank_lines"] and data["refused_early_cue"],
+            )
+        elif label.endswith(("-projects", "-practice")):
+            layouts = {}
+            for screen, width in data["widths"]:
+                layouts.setdefault(screen, set()).add(width)
+            if label.endswith("-projects"):
+                detail.update(
+                    decodedFrames=data["decoded_frames"],
+                    audioSamples=data["audio_samples"],
+                )
+            detail.update(
+                screens=sorted(layouts),
+                completeWidths=all(
+                    {320, 390, 768, 1024, 1420} <= widths for widths in layouts.values()
+                ),
                 version=data["version"],
                 layouts=len(data["widths"]),
                 journeys=len(data["events"]),
@@ -181,10 +207,88 @@ def check_evidence(detail):
         raise RuntimeError(
             "Release requires passing units without skips or expected failures."
         )
-    if label.endswith(("-practice", "-projects")) and (
-        detail["errors"] or not detail["layouts"] or not detail["journeys"]
+    if label == "desk_proofs":
+        required = {
+            "exclusive writer",
+            "no duplicate queue",
+            "lease and revision fencing",
+            "pause and restart",
+            "superseded edit",
+            "decline staged change",
+            "disk reserve",
+            "invalid cue timing",
+            "scrambled flag",
+            "field and timestamp holds",
+            "cancel Python and FFmpeg descendants",
+            "parent loss for Python and FFmpeg",
+            "cancel retry shutdown",
+            "source identity",
+            "manual without model imports",
+        }
+        if not required.issubset(detail["workerChecks"]):
+            raise RuntimeError("Incomplete worker evidence.")
+    if label == "desk_regression" and (
+        not detail["readback"]
+        or detail["leadMs"] != 200
+        or not detail["shutdownHeld"]
+        or not detail["subtitleChecks"]
     ):
-        raise RuntimeError("Browser checks incomplete.")
+        raise RuntimeError("Missing shutdown or media regression evidence.")
+    if label.endswith(("-practice", "-projects")):
+        if (
+            detail["errors"]
+            or not detail["layouts"]
+            or not detail["journeys"]
+            or not detail["completeWidths"]
+        ):
+            raise RuntimeError("Browser checks incomplete.")
+        if label.endswith("-practice"):
+            required = {
+                "practice-start",
+                "practice-setup",
+                "practice-media",
+                "advanced-picture",
+                "detail",
+                "practice-english",
+                "filtered-cues",
+                "cue-editor",
+                "practice-delivery",
+            }
+        else:
+            required = {
+                "start",
+                "advanced-start",
+                "guide",
+                "project",
+                "ingest",
+                "probe",
+                "detail",
+                "pending-region",
+                "shots",
+                "pixels",
+                "treatment",
+                "speaker-notes",
+                "language",
+                "delivery",
+                "signed-delivery",
+                "library",
+                "batch",
+                "episodes",
+                "recipe",
+                "hold",
+                "automated",
+                "backups",
+                "worker",
+                "disc-map",
+                "voice",
+                "session-sheet",
+                "placement",
+                "dry",
+            }
+            if detail["decodedFrames"] != 75 or detail["audioSamples"] != 144000:
+                raise RuntimeError("Incomplete independent media decode.")
+        if not required.issubset(detail["screens"]):
+            raise RuntimeError("Browser screens missing.")
     if label == "clock" and detail["frameRates"] != 6:
         raise RuntimeError("Missing frame clock coverage.")
     if label == "picture_alignment" and (
@@ -218,6 +322,30 @@ def check_evidence(detail):
             or not profiles["projectsInbox"]
         ):
             raise RuntimeError("Missing deployment profile.")
+
+
+def check_groups(checks_run, browsers):
+    required = {
+        "features",
+        "unit",
+        "clock",
+        "series",
+        "desk_proofs",
+        "desk_regression",
+        "picture_alignment",
+        "master_cases",
+        "picture_cases",
+        "dialogue_cases",
+        "profiles",
+    }
+    required.update(
+        f"{browser}-{part}"
+        for browser in browsers
+        for part in ("practice", "projects", "review")
+    )
+    actual = [check["test"] for check in checks_run]
+    if len(actual) != len(set(actual)) or required.difference(actual):
+        raise RuntimeError("Release suite contains missing or repeated groups.")
 
 
 def main():
@@ -293,6 +421,9 @@ def main():
                 report["checks"].append(detail)
                 if args.suite:
                     check_evidence(detail)
+        if args.suite:
+            report["current"] = "coverage"
+            check_groups(report["checks"], args.browser)
         if source() != report["source"]:
             raise RuntimeError(
                 "The Git revision or working state changed. Rerun on a fixed revision."
@@ -303,6 +434,7 @@ def main():
     except (
         OSError,
         KeyError,
+        TypeError,
         ValueError,
         RuntimeError,
         subprocess.SubprocessError,

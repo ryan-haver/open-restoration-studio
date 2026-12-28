@@ -298,27 +298,66 @@ class Store:
             marks = ",".join("?" for _ in batch)
             yield from self.sql(f"{query} IN ({marks})", *batch)
 
+    @staticmethod
+    def _episode_record(record):
+        ep = normalize(record)
+        signed = ep["signatures"].get("release")
+        if signed and (
+            signed.get("digest") != master_digest(ep)
+            or signed.get("rightsConfirmed") is not True
+            or signed.get("tracksChecked") is not True
+        ):
+            ep["signatures"].pop("release")
+        return ep
+
     def _check_masters(self, episodes):
+        # Inspect the live receipt even when the draft summary is cached.
+        # Skip potentially large input snapshots and per-frame evidence.
         candidates = [
             e["versions"]["master"] for e in episodes if e["versions"].get("master")
         ]
-        valid = set(
-            map(
-                tuple,
-                self._batches(
-                    "SELECT id,episode FROM jobs WHERE kind='master' AND state='done' "
-                    "AND length(json_extract(result,'$.masterSha256')) > 0 AND id",
-                    candidates,
-                ),
-            )
+        rows = self._batches(
+            """SELECT id, episode, json_extract(result,
+                '$.masterSha256', '$.files."master.mkv".sha',
+                '$.masterBytes', '$.files."master.mkv".size',
+                '$.files."verification.json".sha', '$.passed', '$.goal', '$.decisions')
+            FROM jobs WHERE kind='master' AND state='done' AND json_valid(result) AND id""",
+            candidates,
         )
+        evidence = {}
+        for job, owner, raw in rows:
+            sha, file_sha, size, file_size, verification, passed, goal, decisions = (
+                json.loads(raw)
+            )
+            if (
+                passed is True
+                and isinstance(sha, str)
+                and len(sha) == 64
+                and sha == file_sha
+                and type(size) is int
+                and size > 0
+                and size == file_size
+                and isinstance(verification, str)
+                and len(verification) == 64
+            ):
+                evidence[job, owner] = (sha, verification, goal, decisions)
         for ep in episodes:
-            if (ep["versions"].get("master"), ep["id"]) not in valid:
+            receipt = evidence.get((ep["versions"].get("master"), ep["id"]))
+            if not receipt:
                 ep["versions"].pop("master", None)
                 ep["signatures"].pop("release", None)
+                continue
+            signed = ep["signatures"].get("release")
+            if signed and receipt != (
+                signed.get("file"),
+                signed.get("verification"),
+                master.intent(ep["draft"]) if "draft" in ep else ep["goal"],
+                master.signed_inputs(ep),
+            ):
+                ep["signatures"].pop("release")
 
     def get(self, key, rev=None):
-        ep = normalize(self.data("episodes", key))
+        ep = self._episode_record(self.data("episodes", key))
         self._check_masters([ep])
         if rev is not None and (type(rev) is not int or ep["rev"] != rev):
             raise Conflict(
@@ -393,6 +432,12 @@ class Store:
     def asset(self, key, rev, a):
         with self.db:
             return self._attach(key, rev, a)
+
+    def import_source(self, project, name, asset):
+        """A failed attachment must not leave a visible, empty episode."""
+        with self.db:
+            ep = self._insert_episode(project, {"name": name})
+            return self._attach(ep["id"], ep["rev"], dict(asset, episode=ep["id"]))
 
     def disc_titles(self, project, asset, titles):
         """Create all unconfirmed programs from a single verified inbox image or none."""
@@ -805,7 +850,7 @@ class Store:
             else:
                 missing.append(row["id"])
         for row in self._batches("SELECT data FROM episodes WHERE id", missing):
-            ep = normalize(json.loads(row[0]))
+            ep = self._episode_record(json.loads(row[0]))
             ep["goal"] = master.intent(ep["draft"])
             ep["shotProgress"] = inspection.summary(ep)
             ep.pop("inspections", None)

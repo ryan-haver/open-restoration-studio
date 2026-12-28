@@ -79,13 +79,16 @@ def checksum(handle, data, ext):
                 )
 
 
-def pick(inbox, ref, episode):
-    item = next((e for e in inventory(inbox) if e["id"] == ident(ref)), None)
+def pick(inbox, ref, episode, entries=None):
+    if entries is None:
+        entries = {entry["id"]: entry for entry in inventory(inbox)}
+    item = entries.get(ident(ref))
     require(
         item and 0 < item["size"] <= MAX_FILE,
         "Reconnect the original or select a smaller local file.",
     )
     path = safe(inbox, item["name"], file=True)
+    require(descr(path) == item, "The selected file changed. Refresh the inbox.")
     h = hashlib.sha256()
     with path.open("rb") as f:
         while block := f.read(4 * MIB):

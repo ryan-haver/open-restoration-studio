@@ -96,9 +96,16 @@ export async function api(path, body) {
           body: JSON.stringify(body),
         };
   const r = await fetch('/v1/' + path, options);
-  const data = await r.json().catch(() => ({}));
+  const data = await r.json().catch(() => null);
   if (!r.ok)
-    throw Error(data.error || 'Unable to complete this request. Check file size, disk space and connection.');
+    throw Error(data?.error || 'Unable to complete this request. Check file size, disk space and connection.');
+  if (!data || typeof data !== 'object' ||
+      (body !== undefined && (Array.isArray(data) || !Object.keys(data).length)) ||
+      (path === 'desk' && ![data.projects, data.episodes, data.jobs].every(Array.isArray))) {
+    throw Error(body === undefined
+      ? 'The workspace sent an incomplete reply. Check the connection and try again.'
+      : 'Could not confirm the change. Check the workspace before submitting it again.');
+  }
   if (body !== undefined) window.dispatchEvent(new Event('studio-change'));
   return data;
 }

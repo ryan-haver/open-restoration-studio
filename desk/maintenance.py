@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 import asyncio
-import json
 from aiohttp import web
 from . import backup, routing, reuse, operations
 from .core import (
@@ -197,26 +196,25 @@ class Maintenance:
             added = []
             issues = []
             async with upload:
-                names = {
-                    x["id"]: x["name"]
-                    for x in await asyncio.to_thread(inventory, self.inbox)
+                entries = {
+                    x["id"]: x for x in await asyncio.to_thread(inventory, self.inbox)
+                }
+                seen = {
+                    row[0]
+                    for row in st.sql(
+                        """SELECT json_extract(a.data, '$.sha')
+                           FROM assets a JOIN episodes e ON e.id=a.episode
+                           WHERE e.project=? AND json_extract(a.data, '$.role')='source'""",
+                        key,
+                    )
                 }
                 for uid in ids:
                     try:
                         item = await asyncio.to_thread(
-                            pick, self.inbox, ident(uid), code()
-                        )
-                        duplicate = any(
-                            json.loads(row[0])["sha"] == item["sha"]
-                            and json.loads(row[0])["role"] == "source"
-                            for row in st.sql(
-                                """SELECT a.data FROM assets a JOIN episodes e ON e.id=a.episode
-                                             WHERE e.project=?""",
-                                key,
-                            )
+                            pick, self.inbox, uid, code(), entries
                         )
                         require(
-                            not duplicate,
+                            item["sha"] not in seen,
                             "Already in this project. Use Add episode for another title on the same disc.",
                         )
                         if titles is not None:
@@ -227,11 +225,14 @@ class Maintenance:
                                 st, [item], key, p.get("analyze") is True
                             )
                         )
+                        seen.add(item["sha"])
                         runner.notify()
                     except (OSError, Problem) as exc:
                         issues.append(
                             dict(
-                                name=names.get(uid, "Source unavailable"),
+                                name=entries.get(uid, {}).get(
+                                    "name", "Source unavailable"
+                                ),
                                 detail=str(exc)
                                 if isinstance(exc, Problem)
                                 else "Check inbox access and available disk space.",

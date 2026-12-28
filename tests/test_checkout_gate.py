@@ -54,6 +54,16 @@ class CheckoutGate(unittest.TestCase):
         self.assertEqual(self.check_run(clean, clean), (0, 1))
         self.assertEqual(self.check_run(dirty, dirty, require_clean=False), (0, 1))
 
+    def test_release_gate_requires_each_group_once_per_browser(self):
+        browsers = ["chrome", "msedge"]
+        rows = [{"test": label} for label, _, _ in runner.checks(browsers, True, True)]
+        runner.check_groups(rows, browsers)
+        for i, group in enumerate(rows):
+            with self.subTest(missing=group["test"]), self.assertRaises(RuntimeError):
+                runner.check_groups(rows[:i] + rows[i + 1 :], browsers)
+        with self.assertRaises(RuntimeError):
+            runner.check_groups(rows + rows[:1], browsers)
+
     def test_suite_requires_complete_evidence(self):
         groups = [label for label, _, _ in runner.checks(["chrome"], True, True)]
         self.assertEqual(len(groups), 14)
@@ -61,6 +71,28 @@ class CheckoutGate(unittest.TestCase):
         self.assertIn("dialogue_cases", groups)
         self.assertIn("chrome-review", groups)
         for row in [
+            {"test": "desk_proofs", "workerChecks": ["exclusive writer"]},
+            {
+                "test": "desk_regression",
+                "readback": True,
+                "leadMs": 200,
+                "shutdownHeld": False,
+            },
+            {
+                "test": "chrome-practice",
+                "layouts": 45,
+                "journeys": 1,
+                "errors": 0,
+                "completeWidths": False,
+            },
+            {
+                "test": "chrome-practice",
+                "layouts": 45,
+                "journeys": 1,
+                "errors": 0,
+                "completeWidths": True,
+                "screens": ["practice-start"],
+            },
             {"test": "clock", "frameRates": 5},
             {"test": "picture_alignment", "modes": ["film"]},
             {"test": "picture_cases", "verifiedFrames": 200, "reusedNeighbors": False},
