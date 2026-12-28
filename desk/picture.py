@@ -35,7 +35,7 @@ from .media import (
 )
 from .providers import SpatialSession
 from . import regions
-from .treatments import REPAIRS
+from .treatments import REPAIRS, repair_graph
 from .treatments import SYNTH, sample_range, sections
 
 
@@ -183,6 +183,34 @@ def options():
     ]
 
 
+def shaped(region):
+    return region.get("polygon") or region.get("ellipse") or region.get("retain", 100) < 100
+
+
+def stream_masks(args, areas, part, source, target):
+    """Bound memory to one raster. Supply a full-range mask for each YUV plane."""
+    command = [
+        "ffmpeg", "-nostdin", "-n", "-v", "error", "-xerror",
+        "-filter_complex_threads", "3", *args,
+    ]
+    moving = any(len(area.get("keys", [])) > 1 for area in areas)
+    with subprocess.Popen(list(map(str, command)), stdin=subprocess.PIPE) as proc:
+        try:
+            plane = None
+            for index in range(part["a"], part["b"]):
+                if plane is None or moving:
+                    plane = regions.mask(areas, index, source, target).tobytes()
+                for _ in range(3):
+                    proc.stdin.write(plane)
+            proc.stdin.close()
+            require(proc.wait(timeout=120) == 0, "The regional blend could not be encoded.")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise Problem("Check FFmpeg maskedmerge support and available space.") from exc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def encode_neural(
     shot, proc, ref, clock0, source_size, target, part, session, strength, matrix
 ):
@@ -193,7 +221,11 @@ def encode_neural(
     try:
         args, trim = seek(ref, clock0, part["a"])
         args += ["-vf", f"{trim},scale=iw:ih:in_color_matrix={matrix},format=rgb24"]
+        shaped_areas = any(shaped(r) for r in shot["areas"])
+
         def protected(frame):
+            if shaped_areas:
+                return regions.mask(shot["areas"], frame, source_size, target)
             if not shot["areas"]:
                 return None
             from PIL import ImageChops
@@ -307,26 +339,42 @@ def encode_part(spec, part, seg, ref, clock0, source_size, target, session, matr
             if mode == "deflicker":
                 require(n >= 5 and n <= 1200 and p["a"] == shot["first"] and p["b"] == shot["end"],
                         "Deflicker needs one complete shot of 5 to 1200 frames, including in the sample.")
-            trim += f",trim=end_frame={n}," + REPAIRS[mode]
+            if mode == "scratch":
+                require(shot["areas"], "Scratch repair must be localized.")
+            trim += f",trim=end_frame={n}," + repair_graph(mode, shot)
         chain = f"{trim},{scale(matrix)}"
         if mode == "clean":
             chain += ",unsharp=3:3:0.15:3:3:0"
         if mode == "soft":
             chain += ",hqdn3d=1.1:0.8:0:0"
+        pipe = False
         if mode != "scale" and shot["areas"]:
             extra, t = seek(ref, clock0, p["a"])
             args += extra
-            alpha = regions.expression(shot["areas"], p["a"], source_size, target)
+            pipe = mode == "scratch" or any(shaped(r) for r in shot["areas"])
             # Evaluate the protection mask in full-size planes, including chroma.
             # Both inputs were verified by frame. Frame-sync must never pick
             # the previous frame's region because one source rounds 41.708 ms to 42.
             num, den = clock0["fps"]
             sync = f"settb=1/{num},setpts=N*{den}"
-            blend = f"[0:v:0]{chain},format=yuv444p,{sync}[changed];[1:v:0]{t},{scale(original)},format=yuv444p,{sync}[base];[changed][base]blend=all_expr='{alpha}':shortest=1,format=yuv420p[out]"
+            blend = (
+                f"[0:v:0]{chain},format=yuv444p,{sync}[changed];"
+                f"[1:v:0]{t},{scale(original)},format=yuv444p,{sync}[base];"
+            )
+            if pipe:
+                args += [
+                    "-f", "rawvideo", "-pixel_format", "yuv444p", "-video_size",
+                    f"{w}x{h}", "-framerate", fps, "-i", "pipe:0",
+                ]
+                order = "[base][changed]" if mode == "scratch" else "[changed][base]"
+                blend += f"[2:v:0]{sync}[mask];{order}[mask]maskedmerge,format=yuv420p[out]"
+            else:
+                alpha = regions.expression(shot["areas"], p["a"], source_size, target)
+                blend += f"[changed][base]blend=all_expr='{alpha}':shortest=1,format=yuv420p[out]"
             filters = ["-filter_complex", blend, "-map", "[out]"]
         else:
             filters = ["-map", "0:v:0", "-vf", chain]
-        ff(
+        command = [
             *args,
             *filters,
             "-an",
@@ -337,7 +385,11 @@ def encode_part(spec, part, seg, ref, clock0, source_size, target, session, matr
             "passthrough",
             *options(),
             seg,
-        )
+        ]
+        if pipe:
+            stream_masks(command, shot["areas"], p, source_size, target)
+        else:
+            ff(*command)
     decoded = probe(
         ["-framerate", fps, "-f", "h264", "-i", seg],
         "-select_streams",
@@ -601,7 +653,8 @@ def render(spec, out, report):
                         spec, p, seg, ref, c, source_size, target, session, matrix
                     )
                     metrics = assess(
-                        ref, c, p["a"], p["b"], seg, source_size, p["shot"]["areas"]
+                        ref, c, p["a"], p["b"], seg, source_size,
+                        [] if p["use"] == "scratch" else p["shot"]["areas"],
                     )
                     meta = dict(key=key, sha=digest(seg), metrics=metrics)
                     record(work / "metrics.json", meta)
@@ -621,7 +674,7 @@ def render(spec, out, report):
                     end=p["b"],
                     index=idx,
                     method=p["use"],
-                    filterGraph=REPAIRS.get(p["use"]),
+                    filterGraph=repair_graph(p["use"], p["shot"]),
                     reused=reused,
                     **meta,
                 )

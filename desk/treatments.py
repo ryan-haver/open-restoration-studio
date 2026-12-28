@@ -15,10 +15,30 @@ REPAIRS = {
     "dering": "spp=quality=2:qp=2:mode=soft",
     "grain": "noise=alls=2:allf=u:all_seed=17",
     "dust": "removegrain=m0=1:m1=0:m2=0",
+    "scratch": "median=radius=2:radiusV=1:planes=1",
+    "grade": "eq=contrast=1.02",
 }
-BASE = ("scale", "clean", "soft", *REPAIRS)
+SHOT_ONLY = ("scratch", "grade")
+BASE = ("scale", "clean", "soft", *(k for k in REPAIRS if k not in SHOT_ONLY))
 SYNTH = tuple(SPATIAL)
 TREATMENTS = BASE + SYNTH + ("archive",)
+
+
+def grade(raw):
+    require(type(raw) is dict, "Select the shot's color adjustments.")
+    return {
+        "brightness": number(raw.get("brightness", 0), -20, 20),
+        "contrast": number(raw.get("contrast", 102), 50, 150),
+        "saturation": number(raw.get("saturation", 100), 0, 160),
+        "gamma": number(raw.get("gamma", 100), 60, 160),
+    }
+
+
+def repair_graph(method, shot):
+    if method != "grade":
+        return REPAIRS.get(method)
+    values = grade(shot.get("grade"))
+    return "eq=" + ":".join(f"{k}={v / 100:.2f}" for k, v in values.items())
 
 
 def defaults():
@@ -73,7 +93,7 @@ def review_shots(ep, results, p, st):
             "Shots must be contiguous, starting at frame zero.",
         )
         b = number(r.get("end"), a + 1, n)
-        use = one(r.get("use", "default"), BASE + SYNTH + ("default", "artist", "lab"))
+        use = one(r.get("use", "default"), BASE + SYNTH + SHOT_ONLY + ("default", "artist", "lab"))
         regions = r.get("areas", [])
         require(
             type(regions) is list and len(regions) <= 16,
@@ -84,6 +104,10 @@ def review_shots(ep, results, p, st):
         )
         require(sum(len(z.get("keys", [])) for z in item["areas"]) <= 48,
                 "Use up to 48 motion keys across one shot.")
+        if use == "grade":
+            item["grade"] = grade(r.get("grade"))
+        if use == "scratch":
+            require(item["areas"], "Mark the scratches before saving this shot.")
         if use in ("artist", "lab"):
             require(
                 use != "lab" or d["mode"] != "manual",

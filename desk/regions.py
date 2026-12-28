@@ -13,6 +13,98 @@ def box(r, w, h):
     )
 
 
+def outline(raw, width, height):
+    """Validate a simple, nonempty polygon in local source pixel coordinates."""
+    require(type(raw) is list and 3 <= len(raw) <= 24, "Use 3 to 24 vertices.")
+    points = []
+    for p in raw:
+        require(type(p) is list and len(p) == 2, "Use X,Y vertex pairs.")
+        points.append((number(p[0], 0, width - 1), number(p[1], 0, height - 1)))
+    require(
+        len(set(points)) == len(points)
+        and min(x for x, _ in points) == min(y for _, y in points) == 0,
+        "Use distinct vertices relative to the top left of the shape.",
+    )
+
+    def side(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    segments = list(pairwise(points + [points[0]]))
+    for i, (a, b) in enumerate(segments):
+        require(side(a, b, segments[i - 1][0]), "Remove collinear vertices.")
+        for c, d in segments[i + 1:]:
+            if c == b or d == a:
+                continue
+            if any(
+                max(min(a[k], b[k]), min(c[k], d[k]))
+                > min(max(a[k], b[k]), max(c[k], d[k]))
+                for k in range(2)
+            ):
+                continue
+            require(
+                side(a, b, c) * side(a, b, d) > 0
+                or side(c, d, a) * side(c, d, b) > 0,
+                "Polygon edges must not cross.",
+            )
+    return [list(p) for p in points]
+
+
+def silhouette(region, width, height):
+    """Draw only the protected interior. Vertex coordinates denote pixel centers."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("L", (width, height))
+    draw = ImageDraw.Draw(image)
+    if region.get("polygon"):
+        points = region["polygon"]
+        xmax = max(x for x, _ in points)
+        ymax = max(y for _, y in points)
+        draw.polygon(
+            [
+                (round(x * (width - 1) / xmax), round(y * (height - 1) / ymax))
+                for x, y in points
+            ],
+            fill=255,
+        )
+    elif region.get("ellipse") and min(width, height) > 1:
+        draw.ellipse((0, 0, width - 1, height - 1), fill=255)
+    else:
+        draw.rectangle((0, 0, width - 1, height - 1), fill=255)
+    return image
+
+
+def mask(areas, frame, source, target):
+    """Identical masks for RGB spatial providers and conventional YUV renders."""
+    from PIL import Image, ImageChops, ImageFilter, ImageOps
+
+    sw, sh = source
+    w, h = target
+    result = Image.new("L", target)
+    for region in areas:
+        x, y, x2, y2 = edges(at(region, frame))
+        left, top = x * w // sw, y * h // sh
+        right = (x2 * w + sw - 1) // sw
+        bottom = (y2 * h + sh - 1) // sh
+        layer = silhouette(region, right - left, bottom - top)
+        feather = region.get("feather", 0)
+        if feather:
+            # Pad only a local crop. Hold the full requested source contribution
+            # inside the shape, taper outside, and stop at the feather boundary.
+            fx = min(w, (feather * w + sw - 1) // sw)
+            fy = min(h, (feather * h + sh - 1) // sh)
+            layer = ImageOps.expand(layer, (fx, fy))
+            blur = layer.filter(ImageFilter.GaussianBlur((fx / 3, fy / 3)))
+            layer = ImageChops.lighter(layer, blur.point([min(255, 2 * i) for i in range(256)]))
+            left -= fx
+            top -= fy
+        amount = region.get("retain", 100)
+        if amount < 100:
+            layer = layer.point([(i * amount + 50) // 100 for i in range(256)])
+        bounds = (left, top, left + layer.width, top + layer.height)
+        result.paste(ImageChops.lighter(result.crop(bounds), layer), (left, top))
+    return result
+
+
 def track(raw, w, h, a, b):
     result = box(raw, w, h)
     result["label"] = text(raw.get("label", "Protected detail"), 64)
@@ -26,6 +118,18 @@ def track(raw, w, h, a, b):
             coords = box(key, w, h)
             previous = number(key.get("frame"), previous + 1, b - 1)
             result.setdefault("keys", []).append(dict(frame=previous, **coords))
+    if "retain" in raw:
+        result["retain"] = number(raw["retain"], 1, 100)
+    if "ellipse" in raw:
+        require(raw["ellipse"] is True, "Choose an ellipse.")
+        result["ellipse"] = True
+    if "polygon" in raw:
+        require("ellipse" not in raw, "Select one shape per region.")
+        result["polygon"] = outline(raw["polygon"], w, h)
+        require(
+            all(min(k["w"], k["h"]) >= 2 for k in [result, *keys]),
+            "A polygon needs at least two pixels on both axes.",
+        )
     if "feather" in raw:
         result["feather"] = number(raw["feather"], 0, 24)
     return result

@@ -1,4 +1,4 @@
-import { readPatch, trackForward, usedKeys } from './tracking.js';
+import { polygonInput, polygonError, readPatch, trackForward, usedKeys } from './tracking.js';
 import { checklist, complete, initInspection } from './inspection.js';
 import {
   $,
@@ -29,10 +29,15 @@ const methods = {
   soft: 'Mild spatial cleanup',
 };
 const models = { anime6b: 'Anime6B · protected', animevideo: 'AnimeVideo · protected' };
-function options() {
+function options(shot = false) {
   const labels = {deblock:'Light deblocking',deband:'Gentle debanding',deflicker:'Deflicker · whole shot only',
-    dering:'Light ringing reduction',grain:'Fine fixed grain',dust:'Isolated luma specks'};
+    dering:'Light ringing reduction',grain:'Fine fixed grain',dust:'Isolated luma specks',
+    scratch:'Scratch repair · marked areas only',grade:'Adjust shot color'};
   const available = Object.fromEntries((state.desk.features?.repairs || []).map(k=>[k,labels[k]]));
+  if (!shot) {
+    delete available.scratch;
+    delete available.grade;
+  }
   if (state.ep.draft.mode !== 'manual')
     for (const [k, name] of Object.entries(models))
       if (state.desk.providers[k]?.available) available[k] = name;
@@ -107,7 +112,7 @@ function sampleForm(e) {
         },
         d.size,
       ) +
-      `<small>${help} Compare every repair against the original. Deflicker needs complete shots of 5–1200 frames within the sample. Avoid flashes, intentional holds and fades.</small><div id="influence" ${d.treatment in models || d.ranges.some((r) => r.use in models) ? '' : 'hidden'}>${num('Model contribution (%)', 'strength', d.strength, 75, 10)}<small>Protected regions always use the conventional image.</small></div>
+      `<small>${help} Compare every repair against the original. Deflicker needs complete shots of 5–1200 frames within the sample. Avoid flashes, intentional holds and fades.</small><div id="influence" ${d.treatment in models || d.ranges.some((r) => r.use in models) ? '' : 'hidden'}>${num('Model contribution (%)', 'strength', d.strength, 75, 10)}<small>Protected regions restore the selected percentage of the conventionally resized image.</small></div>
  <div class="grid keep">${num('Start frame', 'sampleStart', d.sampleStart, c.frames - 1)}${num('Seconds', 'sampleLength', d.sampleLength, 45, 5)}</div>
  <small id="estimate"></small>` +
       (e.draft.mode === 'automated'
@@ -157,10 +162,11 @@ export function picture(e) {
   if (!c) return `<div class="panel">${link('Set the source clock first', next(e, 'media'))}</div>`;
   const kind = e.versions.render ? 'render' : e.versions.sample ? 'sample' : null;
   const rows = ranges(e),
-    protect = rows.reduce((n, r) => n + r.areas.length, 0);
+    protect = rows.reduce((n, r) => n + (r.use === 'scratch' ? 0 : r.areas.length), 0),
+    scratches = rows.reduce((n, r) => n + (r.use === 'scratch' ? r.areas.length : 0), 0);
   return `<div class="cols"><div class="stack">
  ${kind ? assessment(e, kind) : `<section class="panel stack"><h2>Source picture</h2><video controls preload="metadata" src="${file('probe', 'sample.mp4')}" aria-label="Original sample"></video><p>Start with an important face or action. Compare a short section before rendering the episode.</p></section>`}
- <section class="panel stack"><div class="split"><h2>Shots &amp; detail</h2>${button('Edit shots', 'shots')}</div><p>${e.draft.ranges.length ? rows.length + ' saved ' + (rows.length === 1 ? 'shot' : 'shots') : 'No cuts saved'} · ${protect} protected ${protect === 1 ? 'region' : 'regions'} · ${c.suggested.length} suggested ${c.suggested.length === 1 ? 'cut' : 'cuts'}</p>
+ <section class="panel stack"><div class="split"><h2>Shots &amp; detail</h2>${button('Edit shots', 'shots')}</div><p>${e.draft.ranges.length ? rows.length + ' saved ' + (rows.length === 1 ? 'shot' : 'shots') : 'No cuts saved'} · ${protect} protected ${protect === 1 ? 'region' : 'regions'}${scratches ? ' · ' + scratches + ' scratch masks' : ''} · ${c.suggested.length} suggested ${c.suggested.length === 1 ? 'cut' : 'cuts'}</p>
  <details><summary>Use a corrected shot</summary><p>Import one full progressive shot with matching aspect, cadence and duration. Audio always comes from the original. Keep a note of who approved the drawing.</p>
  ${e.draft.mode !== 'manual' ? '<p>For a creative redraw, use the separate local lab with reviewed references and structural guides. Bring back a checked result here. This step never starts the lab.</p>' : ''}
  <label>Correction file<input type="file" id="correction" accept=".mp4,.mkv,.mov,.avi,.webm"></label><div id="transfer" role="status"></div><small>${e.assets.filter((x) => x.role === 'correction').length} uploaded. Assign a correction in Edit shots.</small></details></section>
@@ -199,15 +205,69 @@ function edited() {
   dialog.querySelector('[data-form=region] button').hidden = pending;
   dialog.querySelector('#pendingBox').hidden = !pending;
   for (const node of dialog.querySelectorAll(
-    '[data-act=detect],[data-act=oneShot],[name=currentShot],[data-act=stepFrame],[data-act=joinShot],[data-act=splitShot],[data-act=unprotect],[data-act=trackRegion],[data-form=jumpFrame] input,[data-form=jumpFrame] button',
+    '[name=use],[data-act=detect],[data-act=oneShot],[name=currentShot],[data-act=stepFrame],[data-act=joinShot],[data-act=splitShot],[data-act=unprotect],[data-act=trackRegion],[data-form=jumpFrame] input,[data-form=jumpFrame] button',
   ))
     node.disabled = pending;
 }
+function shapeSvg(region, box, preview = false) {
+  const { x, y, w, h } = box;
+  const style = preview
+    ? 'fill="#ffbc6a33" stroke="#f7c384"'
+    : 'fill="#27ae7c40" stroke="#8cffe3"';
+  const attrs = style + ' stroke-width="1.5" vector-effect="non-scaling-stroke"';
+  if (region.polygon) {
+    const mx = Math.max(1, ...region.polygon.map(([a]) => a));
+    const my = Math.max(1, ...region.polygon.map(([, b]) => b));
+    const points = region.polygon.map(([a,b]) =>
+      [x + 0.5 + a * (w - 1) / mx, y + 0.5 + b * (h - 1) / my].join(','));
+    return `<polygon ${attrs} points="${points.join(' ')}"/>` + (preview ? points.map(p => {
+      const [a, b] = p.split(',');
+      return `<circle cx="${a}" cy="${b}" r="3" fill="#f7c384"/>`;
+    }).join('') : '');
+  }
+  if (region.ellipse)
+    return `<ellipse ${attrs} cx="${x+w/2}" cy="${y+h/2}" rx="${w/2}" ry="${h/2}"/>`;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+}
+
+function draftShape(f) {
+  const adding = f.targetRegion.value === 'new';
+  const region = adding ? null : shot().areas[Number(f.targetRegion.value.slice(1))];
+  const polygon = adding && f.shape.value === 'polygon';
+  $('#outlineFields').hidden = !polygon;
+  f.shape.disabled = !adding;
+  f.vertices.disabled = !polygon;
+  const fields = ['x', 'y', 'w', 'h'];
+  for (const k of fields) f[k].readOnly = polygon;
+  if (polygon) {
+    const points = polygonInput(f.vertices.value, ...state.ep.results.conform.localSize);
+    if (points) for (const k of fields) f[k].value = points[k];
+    return points;
+  }
+  const dims = Object.fromEntries(fields.map(k => [k, Math.max(0, Number(f[k].value) || 0)]));
+  if (region?.polygon) dims.polygon = region.polygon;
+  if (region ? region.ellipse : f.shape.value === 'ellipse') dims.ellipse = true;
+  return dims;
+}
+
 function proposeBox() {
   const form = $('[data-form=region]');
   const rect = $('#rubber');
-  for (const [s, k] of Object.entries({ x: 'x', y: 'y', width: 'w', height: 'h' }))
-    rect.setAttribute(s, Math.max(0, Number(form.elements[k].value) || 0));
+  const preview = $('#shapeDraft');
+  const hint = $('#polygonHint');
+  rect.setAttribute('width', 0);
+  preview.replaceChildren();
+  try {
+    const box = draftShape(form.elements);
+    hint.textContent = polygonError(box?.polygon);
+    if (box?.polygon || box?.ellipse) preview.innerHTML = shapeSvg(box, box, true);
+    else if (box) {
+      for (const [s, k] of Object.entries({ x: 'x', y: 'y', width: 'w', height: 'h' }))
+        rect.setAttribute(s, box[k]);
+    }
+  } catch (err) {
+    hint.textContent = err.message;
+  }
   if (!form.hasAttribute('data-pending')) {
     form.setAttribute('data-pending', '');
     edited();
@@ -238,7 +298,7 @@ function trackPreview(index) {
      <div class="cols" id="trackPreview" hidden>
        <div class="artboard"><img alt="Reference with proposed protection" draggable="false">
        <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="cursor:default">
-       <rect id="rubber"/></svg></div>
+       <g id="trackShape"/></svg></div>
        <div class="stack">
          <strong id="trackPosition" aria-live="polite"></strong>
          <form id="trackFields" class="grid keep">
@@ -246,7 +306,7 @@ function trackPreview(index) {
          </form>
          <div class="actions"><button type="button" id="trackBack">Previous estimate</button>
          <button type="button" id="trackNext">Next estimate</button></div>
-         <small>Check each frame. Corrections affect only the displayed key. Adding through this frame discards later estimates. Protection holds at the last key until the shot ends.</small>
+         <small>Check each frame. Corrections affect only the displayed key. Adding through this frame discards later estimates. The mask holds at its last key until the shot ends.</small>
          <button type="button" class="primary" id="trackAdd" disabled>Add reviewed keys</button>
        </div>
      </div>
@@ -267,14 +327,14 @@ function trackPreview(index) {
     status.textContent = 'Checking reference frame ' + at + '…';
     return readPatch(frame(job, at), box, width, height, controller.signal);
   };
-  trackForward(region, item, suggested, read).then(({ previous, keys, stop }) => {
+  trackForward(region, item, suggested, read).then(({ previous, keys, scores, stop }) => {
     if (!active()) return;
     status.textContent = stop;
     if (!keys.length) return;
     dialog.dataset.dirty = 'yes';
     const fields = $('#trackFields');
     const { x, y } = fields.elements;
-    const rect = $('#rubber');
+    const rect = $('#trackShape');
     const add = $('#trackAdd');
     const back = $('#trackBack');
     const nextKey = $('#trackNext');
@@ -286,8 +346,7 @@ function trackPreview(index) {
       const key = keys[current];
       key.x = x.valueAsNumber;
       key.y = y.valueAsNumber;
-      rect.setAttribute('x', key.x);
-      rect.setAttribute('y', key.y);
+      rect.innerHTML = shapeSvg(region, key, true);
     }
     function show(i) {
       if (current !== undefined && !fields.reportValidity()) return;
@@ -297,13 +356,11 @@ function trackPreview(index) {
       nextKey.disabled = true;
       add.disabled = true;
       add.textContent = 'Add through frame ' + key.frame;
-      $('#trackPosition').textContent = `Frame ${key.frame} · ${i + 1} of ${keys.length}`;
+      $('#trackPosition').textContent = `Frame ${key.frame} · ${i + 1} of ${keys.length} · Initial match ${scores[i]}/100`;
       x.max = width - key.w;
       y.max = height - key.h;
       x.value = key.x;
       y.value = key.y;
-      rect.setAttribute('width', key.w);
-      rect.setAttribute('height', key.h);
       move();
       const image = new Image();
       image.alt = 'Reference frame ' + key.frame + ' with proposed protection';
@@ -341,6 +398,21 @@ function trackPreview(index) {
   });
 }
 
+const gradeDefaults = {brightness: 0, contrast: 102, saturation: 100, gamma: 100};
+
+function colorControls(values) {
+  const slider = (label, name, min, max) =>
+    `<label>${label} <output for="color-${name}">${values[name]}</output>
+     <input type="range" id="color-${name}" data-grade="${name}" min="${min}" max="${max}" value="${values[name]}"></label>`;
+  return `<div class="stack small" id="shotGrade">
+    ${slider('Brightness offset (%)','brightness',-20,20)}
+    ${slider('Contrast (%)','contrast',50,150)}
+    ${slider('Saturation (%)','saturation',0,160)}
+    ${slider('Gamma (%)','gamma',60,160)}
+    <small>Applied before resizing. Neutral is 0 brightness and 100 on the other controls.
+    Compare a sample and check clipping in the scopes. Choose another treatment to remove these adjustments.</small></div>`;
+}
+
 function editor(at, initial = false, useSuggestions = false) {
   const e = state.ep,
     c = e.results.conform,
@@ -357,7 +429,9 @@ function editor(at, initial = false, useSuggestions = false) {
   idx = draft.findIndex((r) => r.first <= pos && r.end > pos);
   const item = shot(),
     [w, h0] = c.localSize;
-  const methods = { default: 'Use picture settings', ...options() };
+  const scratch = item.use === 'scratch';
+  const action = scratch ? 'Mark scratch' : 'Protect region';
+  const methods = { default: 'Use picture settings', ...options(true) };
   if (ext.length) {
     methods.artist = 'Artist correction';
     if (e.draft.mode !== 'manual') methods.lab = 'Reviewed lab redraw';
@@ -367,14 +441,12 @@ function editor(at, initial = false, useSuggestions = false) {
   const tags = item.areas
     .map(
       (z, i) =>
-        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h} ${z.keys ? '· keys ' + z.keys.map(k=>k.frame).join(', ') : ''}</small><div class="actions">
+        `<div class="split"><small>${h(z.label)} · ${z.x}, ${z.y} · ${z.w} × ${z.h} · ${z.polygon ? 'Polygon' : z.ellipse ? 'Ellipse' : 'Box'} · ${z.retain ?? 100}% ${scratch ? 'repair' : 'source'} ${z.keys ? '· keys ' + z.keys.map(k=>k.frame).join(', ') : ''}</small><div class="actions">
           ${button('Track from ' + (z.keys?.at(-1)?.frame ?? item.first), 'trackRegion', i, 'tight')}
           ${button('Remove', 'unprotect', i, 'tight')}</div></div>`,
     )
     .join('');
-  const areas = item.areas.map(r => regionAt(r, pos))
-    .map((z) => `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}"/>`)
-    .join('');
+  const areas = item.areas.map(r => shapeSvg(r, regionAt(r, pos))).join('');
   const summary = Object.fromEntries(
     draft.map((r, i) => [i, 'Shot ' + (i + 1) + ' · ' + r.first + '–' + (r.end - 1)]),
   );
@@ -384,20 +456,26 @@ function editor(at, initial = false, useSuggestions = false) {
  <div class="actions">${button('Use suggested cuts (' + c.suggested.length + ')', 'detect')}${button('One shot', 'oneShot')}</div>
  ${c.truncated ? '<p>The suggestion list reached its limit. Review the remaining footage manually.</p>' : ''}
  ${select('Shot list', 'currentShot', summary, idx)}
- <div class="artboard"><img alt="Reference frame" draggable="false" src="${frame(e.versions.conform, pos)}"><svg id="boxmark" viewBox="0 0 ${w} ${h0}" preserveAspectRatio="none">${areas}<rect id="rubber" width="0" height="0"/></svg></div>
+ <div class="artboard"><img alt="Reference frame" draggable="false" src="${frame(e.versions.conform, pos)}"><svg id="boxmark" viewBox="0 0 ${w} ${h0}" preserveAspectRatio="none">${areas}<g id="shapeDraft"/><rect id="rubber" width="0" height="0"/></svg></div>
  <div class="actions">${button('−1 frame', 'stepFrame', -1)}${button('+1 frame', 'stepFrame', 1)}${button('Split here', 'splitShot')}${idx < draft.length - 1 ? button('Merge next', 'joinShot') : ''}</div>
  ${form('jumpFrame', num('Go to frame', 'at', pos, c.clock.frames - 1) + submit('Show frame', ''))}
  </div><div class="stack">
  ${select('Shot treatment', 'use', methods, item.use)}
+ ${item.use === 'grade' ? colorControls(item.grade) : ''}
  <div id="fixShot" class="stack" ${['artist', 'lab'].includes(item.use) ? '' : 'hidden'}>${select('Correction', 'replacement', { '': 'Choose a checked file', ...corrections }, item.replacement)}${input('Provenance and review', 'provenance', item.provenance || '', 'maxlength="180"')}${check('I checked this full shot and its drawing references.', 'verified', !!item.checked)}</div>
- <div><h3>Keep original detail</h3><p>Drag over a face or lettering, or enter source pixel coordinates. Add a region at the start, then move to another frame and select that region to key its next position. Check interpolated motion between keys. Split at cuts first. Track from the last key to preview up to 15 forward steps. Review every estimate before saving.</p></div>
- ${form('region', `<div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', 'Face', 'maxlength="64" required') +
+ <div><h3>${scratch ? 'Repair marked scratches' : 'Keep original detail'}</h3>
+ ${scratch ? '<p>Only marked areas receive the median filter. Keep the mask narrow and check nearby fine lines.</p>' : ''}<p>Drag over a face or lettering, or enter source pixel coordinates. Add a region at the start, then move to another frame and select that region to key its next position. Check interpolated motion between keys. Split at cuts first. Track from the last key to preview up to 15 forward steps. Review every estimate before saving.</p></div>
+ ${form('region', select('Shape', 'shape', {box:'Rectangle', ellipse:'Ellipse', polygon:'Polygon'}, 'box') +
+ `<div id="outlineFields" hidden><p>Tap 3–24 corners on the image or enter X,Y pairs like 20,8 36,14 25,28. Edit the list to move or remove a corner.</p>
+ ${input('Vertices in source pixels','vertices','','maxlength="360" disabled')}
+ <small id="polygonHint" role="status"></small></div><div class="grid keep">${num('X', 'x', 0, w - 1)}${num('Y', 'y', 0, h0 - 1)}${num('Width', 'w', Math.min(36, w), w, 1)}${num('Height', 'h', Math.min(36, h0), h0, 1)}</div>` + input('Region name', 'area', scratch ? 'Scratch' : 'Face', 'maxlength="64" required') +
  select('Motion key target', 'targetRegion', {'new':'New region', ...Object.fromEntries(item.areas.map((a,i) => ['r'+i, 'Key ' + (i+1) + ' · ' + a.label]))}, 'new') +
- num('Outside feather (source pixels)', 'feather', 2, 24) + submit('Protect region', ''), 'id="boxForm"')}
+ num(scratch ? 'Repair contribution (%)' : 'Source contribution (%)', 'retain', 100, 100, 1) +
+ num('Outside feather (source pixels)', 'feather', 2, 24) + submit(action, ''), 'id="boxForm"')}
  ${tags}
  </div></div><div class="dialog-foot">
  <div class="actions" id="pendingBox" hidden><small role="status">Finish the box before leaving this shot.</small>
- ${button('Clear box', 'clearBox', '', 'tight')}<button type="submit" form="boxForm" class="primary">Protect region</button></div>
+ ${button('Clear box', 'clearBox', '', 'tight')}<button type="submit" form="boxForm" class="primary">${action}</button></div>
  ${button('Save shot decisions', 'saveShots', '', 'primary')}</div>`,
     'wide',
   );
@@ -414,6 +492,12 @@ function editor(at, initial = false, useSuggestions = false) {
   }
   svg.onpointerdown = (ev) => {
     if (!svg.previousElementSibling.naturalWidth || !ev.isPrimary || ev.button !== 0) return;
+    if (f.targetRegion.value === 'new' && f.shape.value === 'polygon') {
+      if (f.vertices.value.trim().split(/\s+/).length >= 24) return;
+      f.vertices.value = (f.vertices.value + ' ' + point(ev).join(',')).trim();
+      proposeBox();
+      return;
+    }
     start = point(ev);
     svg.setPointerCapture(ev.pointerId);
   };
@@ -522,14 +606,25 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
     region: (p) => {
       const r = { label: p.area, x: Number(p.x), y: Number(p.y), w: Number(p.w), h: Number(p.h) };
       const [w, h] = state.ep.results.conform.localSize;
+      if (p.targetRegion === 'new') {
+        if (p.shape === 'polygon') {
+          const box = polygonInput(p.vertices, w, h);
+          const error = polygonError(box?.polygon);
+          if (error) throw Error(error);
+          Object.assign(r, box);
+        }
+        if (p.shape === 'ellipse') r.ellipse = true;
+      }
       if (r.x + r.w > w || r.y + r.h > h) throw Error('Keep the region inside this frame.');
       const item = shot();
       if (p.targetRegion === 'new') {
         if (item.areas.length >= 16) throw Error('Use up to 16 regions in each shot.');
         if (usedKeys(item) >= 48) throw Error('Use up to 48 motion keys across one shot.');
-        item.areas.push({...r, feather: +p.feather, keys: [{frame:pos,x:r.x,y:r.y,w:r.w,h:r.h}]});
+        item.areas.push({...r, retain: +p.retain, feather: +p.feather, keys: [{frame:pos,x:r.x,y:r.y,w:r.w,h:r.h}]});
       } else {
         const region = item.areas[Number(p.targetRegion.slice(1))];
+        if (region.polygon && Math.min(r.w, r.h) < 2)
+          throw Error('A polygon needs at least two pixels on both axes.');
         const first = {frame:item.first,x:region.x,y:region.y,w:region.w,h:region.h};
         const keys = (region.keys || [first]).filter(k => k.frame !== pos);
         if (keys.length >= 16) throw Error('Use up to 16 motion keys per region.');
@@ -537,7 +632,7 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
         keys.push({frame:pos,x:r.x,y:r.y,w:r.w,h:r.h});
         region.keys = keys.sort((a,b) => a.frame-b.frame);
         const { x,y,w:width,h:height } = region.keys[0];
-        Object.assign(region,{x,y,w:width,h:height,feather:+p.feather});
+        Object.assign(region,{x,y,w:width,h:height,retain:+p.retain,feather:+p.feather});
       }
       editor(pos);
     },
@@ -550,10 +645,42 @@ export function initPicture({ handlers, forms, render, save, run, upload, wrap }
       $('#cycle').hidden = t.value !== 'telecine';
     }
     if (!draft || !t.closest('dialog.wide') || !$('#boxmark')) return;
+    if (t.name === 'targetRegion' && t.value !== 'new') {
+      const region = shot().areas[Number(t.value.slice(1))];
+      const fields = t.form.elements;
+      fields.retain.value = region.retain ?? 100;
+      fields.feather.value = region.feather ?? 0;
+      fields.shape.value = region.polygon ? 'polygon' : region.ellipse ? 'ellipse' : 'box';
+      if (!t.form.hasAttribute('data-pending')) {
+        const box = regionAt(region, pos);
+        for (const k of ['x','y','w','h']) fields[k].value = box[k];
+      }
+    }
     if (t.closest('[data-form=region]')) proposeBox();
     if (t.name === 'currentShot') editor(draft[Number(t.value)].first);
+    if (t.dataset.grade) {
+      shot().grade[t.dataset.grade] = Number(t.value);
+      t.previousElementSibling.value = t.value;
+      edited();
+    }
     if (t.name === 'use') {
+      const before = shot().use;
+      if (shot().areas.length && (before === 'scratch') !== (t.value === 'scratch') &&
+          !confirm(t.value === 'scratch'
+            ? 'Use every protected area as a scratch repair mask instead?'
+            : 'Convert scratch masks to protected source regions?')) {
+        t.value = before;
+        return;
+      }
       shot().use = t.value;
+      if (t.value === 'grade') shot().grade = {...gradeDefaults};
+      else delete shot().grade;
+      if (['scratch','grade'].includes(before) || ['scratch','grade'].includes(t.value)) {
+        shot().checked = false;
+        editor(pos);
+        $('[name=use]').focus();
+        return;
+      }
       $('#fixShot').hidden = !['lab', 'artist'].includes(t.value);
       shot().checked = false;
       $('[name=verified]').checked = false;

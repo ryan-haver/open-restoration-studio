@@ -55,6 +55,7 @@ MANDATORY = {
         "split",
         "hstack",
         "blend",
+        "maskedmerge",
         "unsharp",
         "hqdn3d",
         "asetpts",
@@ -108,7 +109,7 @@ def inspect(listing=query):
         present = names(listing("ffmpeg", flag), flag)
         if flag == "-filters":
             from .treatments import REPAIRS
-            voice = sorted({"equalizer", "acompressor", "deesser"} & present)
+            voice = sorted({"equalizer", "acompressor", "deesser", "afftdn"} & present)
             optional = [key for key, expr in REPAIRS.items() if expr.split("=")[0] in present]
         missing.extend(sorted(required - present))
     require(

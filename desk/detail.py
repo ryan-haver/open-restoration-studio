@@ -115,7 +115,7 @@ def decoding(args, count, size, fmt):
 
 def assess(ref, clock, a, b, seg, source_size, areas):
     """Find small, local contrast losses that a full-frame average can hide."""
-    from .regions import at
+    from .regions import at, silhouette
     import numpy as np
 
     w, h = source_size
@@ -219,6 +219,9 @@ def assess(ref, clock, a, b, seg, source_size, areas):
                 x0, y0 = r["x"], r["y"]
                 rw, rh = r["w"], r["h"]
                 err = delta[y0 : y0 + rh, x0 : x0 + rw]
+                if region.get("polygon") or region.get("ellipse"):
+                    inside = np.asarray(silhouette(region, rw, rh)) > 0
+                    err = err[inside]
                 flag(j, float(err.mean()) / 255, i, x0, y0, rw, rh, "protected detail")
             scanned += 1
     require(scanned == count, "Incomplete detail check.")

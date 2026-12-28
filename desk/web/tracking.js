@@ -75,7 +75,48 @@ function match(reference, patch, box) {
   if (candidates[1]?.loss === best.loss) return { stop: 'Ambiguous match' };
   const other = candidates.find((c) => Math.max(Math.abs(c.x - best.x), Math.abs(c.y - best.y)) > 1);
   if (!other || other.loss - best.loss < 3) return { stop: 'Ambiguous match' };
-  return best;
+  return { ...best, separation: other.loss - best.loss };
+}
+
+// Local vertices stay fixed as the keyed bounding box translates and scales.
+export function polygonInput(value, width, height) {
+  const tokens = value.trim() ? value.trim().split(/\s+/) : [];
+  if (!tokens.length) return null;
+  if (tokens.length > 24) throw Error('Use up to 24 vertices.');
+  const points = tokens.map((token) => {
+    if (!/^\d+,\d+$/.test(token)) throw Error('Separate X,Y pairs with spaces.');
+    const [x, y] = token.split(',').map(Number);
+    if (x >= width || y >= height) throw Error('Keep vertices inside the frame.');
+    return [x, y];
+  });
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return {
+    x, y, w: Math.max(...xs) - x + 1, h: Math.max(...ys) - y + 1,
+    polygon: points.map(([a, b]) => [a - x, b - y]),
+  };
+}
+
+export function polygonError(points) {
+  if (!points || points.length < 3) return 'Add at least three vertices.';
+  if (new Set(points.map(String)).size !== points.length) return 'Remove duplicate vertices.';
+  const side = (a, b, p) => (b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0]);
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const a = points[i], b = points[(i+1)%n];
+    if (!side(a, b, points[(i+n-1)%n])) return 'Remove collinear vertices.';
+    for (let j = i+2; j < n; j++) {
+      const c = points[j], d = points[(j+1)%n];
+      if (d === a) continue;
+      if ([0,1].some(k => Math.max(Math.min(a[k],b[k]), Math.min(c[k],d[k])) >
+          Math.min(Math.max(a[k],b[k]), Math.max(c[k],d[k])))) continue;
+      if (side(a,b,c)*side(a,b,d) <= 0 && side(c,d,a)*side(c,d,b) <= 0)
+        return 'Polygon edges must not cross.';
+    }
+  }
+  return '';
 }
 
 export function usedKeys(shot, except) {
@@ -86,9 +127,10 @@ export async function trackForward(region, shot, cuts, read) {
   const { x, y, w, h } = region;
   const previous = region.keys?.length ? region.keys : [{ frame: shot.first, x, y, w, h }];
   const keys = [];
+  const scores = [];
   const elsewhere = usedKeys(shot, region);
   let box = previous.at(-1);
-  const stopped = (stop) => ({ previous, keys, stop });
+  const stopped = (stop) => ({ previous, keys, scores, stop });
   if (Math.min(box.w, box.h) < 8 || Math.max(box.w, box.h) > 512)
     return stopped('Select a detail between 8 and 512 pixels on each side.');
   let anchor, last;
@@ -109,6 +151,10 @@ export async function trackForward(region, shot, cuts, read) {
     const values = template(patch, next);
     if (!textured(values) || error(anchor, values) > 22)
       return stopped('Lost the original detail at frame ' + frame + '.');
+    // This is a match score, not a probability. Corrections remain separate.
+    scores.push(Math.round(100 * Math.min(
+      1 - found.loss / 32, found.separation / 12, 1 - error(anchor, values) / 44,
+    )));
     keys.push(next);
     last = values;
     box = next;
