@@ -14,6 +14,7 @@ from . import (
     casting,
     routing,
     editorial,
+    notes,
     master,
     inspection,
     handoff,
@@ -191,7 +192,7 @@ class Store:
             safe(root, key).mkdir(exist_ok=True)
         self.db = sqlite3.connect(safe(root, "production.sqlite3"), timeout=2)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(DDL + routing.SCHEMA + editorial.SCHEMA)
+        self.db.executescript(DDL + routing.SCHEMA + editorial.SCHEMA + notes.SCHEMA)
         with self.db:
             routing.restart(self)
             interrupted = self.sql(
@@ -490,7 +491,9 @@ class Store:
         with self.db:
             ep = self.get(key, rev)
             results = self.results(ep)
-            if action in editorial.ACTIONS:
+            if action in notes.ACTIONS:
+                notes.edit(self, ep, action, p)
+            elif action in editorial.ACTIONS:
                 editorial.change(self, ep, action, p)
             elif action in ("startFlow", "resumeFlow", "stopFlow"):
                 routing.decision(self, ep, action, p)
@@ -506,6 +509,7 @@ class Store:
             elif action in dialogue.ACTIONS:
                 dialogue.actions(self, ep, results, p, action)
             elif action == "approve":
+                require(not notes.blockers(self, key), "Resolve blocking QC findings before release.")
                 master.verify_plan(ep, results)
                 result = results.get("master")
                 require(
@@ -935,6 +939,8 @@ class Store:
             digest=master_digest(ep),
             **dialogue.view(self, ep, versions),
             editHistory=editorial.summary(self, key),
+            bible=notes.book(self, "series." + ep["project"]),
+            issues=notes.book(self, "qc." + key),
             route=routing.status(self, key),
             planBasis=routing.basis(ep),
             goal=master.intent(ep["draft"]),

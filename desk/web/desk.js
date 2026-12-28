@@ -34,6 +34,7 @@ import { initDelivery } from './delivery.js';
 import { initFlow, lead } from './flow.js';
 import { guide } from './guide.js';
 import { libraryChanged, refreshSeries, initSeries } from './series.js';
+import { initNotes } from './notes.js';
 import { editTools, initEdits } from './edits.js';
 import { capturing } from './capture.js';
 let path = '',
@@ -536,6 +537,7 @@ initVoice(hooks);
 initDelivery(hooks);
 initFlow(hooks);
 initSeries(hooks);
+initNotes(hooks);
 initEdits(hooks, () => !!uploads);
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act]');

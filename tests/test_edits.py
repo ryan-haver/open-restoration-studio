@@ -49,6 +49,50 @@ class Edits(unittest.TestCase):
         self.edit("deletePoint", seq=seq, checked=True)
         self.assertFalse(self.history()["points"])
 
+    def test_terminology_and_memory(self):
+        from desk import notes, language
+        self.edit("saveTerm", bookRev=0, source="甲", english="A", aliases="Ah")
+        with self.assertRaises(Conflict):
+            self.edit("saveTerm", bookRev=0, source="乙", english="B")
+        other = self.st.episode(self.project, dict(name="Two"))
+        self.assertEqual(self.st.view(other["id"])["bible"]["entries"][0]["aliases"], "Ah")
+        ep = self.st.get(self.key)
+        ep["draft"]["cues"] = [{"id":"x","in":100,"source":"甲", "en":"A", "speaker":"B"}]
+        ep["versions"]["language"] = "fixture"
+        ep["signatures"]["language"] = {"digest":language.signed_basis(ep)}
+        with self.st.db:
+            self.st.update(ep, "fixture", {})
+        self.assertEqual(notes.memory(self.st, other, "甲")[0]["english"], "A")
+        ep["signatures"] = {}
+        with self.st.db:
+            self.st.update(ep, "withdraw", {})
+        self.assertFalse(notes.memory(self.st, other, "甲"))
+
+    def test_hold_survives_restore(self):
+        from desk import notes
+        from desk.core import code, encode
+        self.edit("savePoint", label="before")
+        point = self.history()["points"][0]["seq"]
+        with self.st.db:
+            ep = self.st.get(self.key)
+            jid = code()
+            ep["versions"]["conform"] = jid
+            self.st.sql("INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) "
+                        "VALUES(?,?,1,'conform','done','','','',?)", jid,self.key,encode({"clock":{"frames":50}}))
+            self.st.update(ep, "fixture", {})
+        self.edit("fileIssue", frame=12, severity="block", track="voice", bookRev=0, note="Clipped")
+        issues = notes.book(self.st, "qc." + self.key)
+        key = issues["entries"][0]["id"]
+        self.edit("restorePoint", seq=point, checked=True)
+        with self.assertRaisesRegex(Problem, "blocking QC"):
+            self.edit("approve")
+        with self.assertRaisesRegex(Problem, "recheck"):
+            self.edit("replyIssue", bookRev=1, id=key, state="closed", note="Skipped")
+        self.edit("replyIssue", bookRev=1, id=key, state="recheck", note="Retaken")
+        self.assertEqual(notes.blockers(self.st, self.key), 1)
+        self.edit("replyIssue", bookRev=2, id=key, state="closed", note="Auditioned")
+        self.assertEqual(notes.blockers(self.st, self.key), 0)
+
     def test_revocation_and_bounded_history(self):
         ep = self.st.get(self.key)
         with self.st.db:

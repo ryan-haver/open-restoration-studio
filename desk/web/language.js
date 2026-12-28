@@ -193,6 +193,7 @@ export function english(e) {
  ${decision(e)}
  </section>
  ${suggestions(e)}
+ <div>${button('Series bible','bible')}</div>
  <details><summary>Names & translation notes</summary>${form('terms', multi('Source spelling, agreed English and context', 'terms', d.glossary, 2400) + submit('Save glossary', ''))}</details>
  </div>
  <section class="panel stack">
@@ -429,6 +430,7 @@ function editor(id, alt, caption = '') {
           <div id="cuePreview" hidden><video playsinline aria-label="Timing preview"></video><div class="live-sub"></div></div>`
           : '') +
         (row?.source ? multi('Source wording', 'source', row.source, 800) : '') +
+        button('Find approved translations','findTranslation','','tight') + '<div id="matches" role="status"></div>' +
         field('English', `<textarea name="en" rows="2" maxlength="500" autofocus>${h(row?.en)}</textarea>`) +
         `<output id="speed" class="muted" aria-live="off"></output><div class="grid keep">${input('Speaker', 'speaker', row?.speaker, 'maxlength="72" list="speakers"')}${select('Type', 'kind', kinds, row?.kind || 'dialogue')}</div>
  <datalist id="speakers">${[...new Set(rows.map((x) => x.speaker).filter(Boolean))].map((s) => `<option value="${h(s)}"></option>`).join('')}</datalist>

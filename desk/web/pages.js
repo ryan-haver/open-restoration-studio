@@ -26,6 +26,7 @@ import {
   crumbs,
 } from './ui.js';
 import { picture, sourceOptions, clockMore } from './picture.js';
+import { blocking } from './notes.js';
 import { english } from './language.js';
 import { voice } from './voice.js';
 import { availability, labels } from './guide.js';
@@ -188,7 +189,7 @@ export function episode(panel) {
   state.panel = here;
   return (
     crumbs([['Projects', '#home'], [p.name, '#project/' + p.id], [e.language]]) +
-    pageHead(e.name, '', button(modes[e.draft.mode] + ' ▾', 'mode') + button('History', 'history')) +
+    pageHead(e.name, '', button(modes[e.draft.mode] + ' ▾', 'mode') + button('History', 'history') + button('QC' + (blocking(e) ? ' · ' + blocking(e) + ' holds' : ''), 'quality')) +
     `${stepBar(e, sections, here)}${practiceTip(e, here)}${automation(e)}${['english', 'voice'].includes(here) ? '<div id="transfer" role="status"></div>' : ''}<div id="busy">${jobBox(e.jobs[0])}</div>` +
     { media: source, picture: picture, english, voice, delivery: delivery }[here](e)
   );

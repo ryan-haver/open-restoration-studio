@@ -366,6 +366,9 @@ def board(root, inbox, hosts, stop=None, config=None):
         require(type(rev) is int, "Load the latest episode first.")
         ep = store.get(key, rev)
         studio_access.action(store, key, action, p)
+        if action == "findTranslation":
+            from .notes import memory
+            return web.json_response({"matches": memory(store, ep, p.get("source"))})
         if action == "previewNotes":
             rows, receipt = continuity.preview(
                 store, ep, store.results(ep), p.get("item")

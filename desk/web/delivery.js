@@ -1,3 +1,4 @@
+import { blocking } from './notes.js';
 import {
   $,
   state,
@@ -100,6 +101,8 @@ export function delivery(e) {
  ${
    s
      ? `<p>Confirmed by ${h(s.name)} on ${h(new Date(s.when).toLocaleString())}.</p><small>${h(s.playback)}</small><code>SHA-256 ${h(s.file)}</code>${link('Private decision log', '/v1/episodes/' + e.id + '/record', 'tight')}`
+     : blocking(e)
+       ? '<p>Resolve open release holds in QC before approval.</p>'
      : r && state.desk.team && state.desk.team.role !== 'approver'
        ? '<p>Ready for an independent approver. Share the link to this edition with your release reviewer.</p>'
      : r

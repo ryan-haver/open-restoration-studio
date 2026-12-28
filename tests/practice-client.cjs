@@ -88,6 +88,20 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await p.getByRole('link', { name: 'Continue to English' }).click();
   await show('#waveform');
   await sizes('practice-english');
+  await click('Series bible');
+  await click('New entry');
+  await p.locator('dialog [name=source]').fill('甲');
+  await p.locator('dialog [name=english]').fill('A');
+  await click('Save entry');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.equal((await episode()).bible.entries[0].english, 'A');
+  await click('QC');
+  await p.getByText('New finding', {exact:true}).click();
+  await p.locator('[data-form=fileIssue] [name=note]').fill('Inspect opening frame');
+  await click('File finding');
+  await p.locator('dialog').waitFor({state:'hidden'});
+  assert.equal((await episode()).issues.entries.length, 1);
+  events.push('shared series term, frame finding');
   const seek = async (seconds, label) => {
     await p.locator('#timeline').evaluate((v, t) => { v.currentTime = t; }, seconds);
     await p.waitForFunction((time) => !document.querySelector('#timeline').seeking &&
