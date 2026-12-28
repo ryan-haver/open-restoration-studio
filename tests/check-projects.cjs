@@ -646,6 +646,10 @@ const run = async () => {
     await p.locator('[name=speaker]').fill('Scout');
     await click('Keep draft');
     await show('[data-act=restoreCue]');
+    await p.locator('button.cue').first().click();
+    await p.locator('textarea[name=en]').fill('Do not replace my other draft');
+    await click('Close');
+    await show('[data-act=restoreCue]');
     const collaborator = await context.newPage();
     watch(collaborator);
     await collaborator.goto(p.url());

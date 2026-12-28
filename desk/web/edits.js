@@ -84,9 +84,10 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
     if (!menu().open || state.ep !== e) return;
     saved = { e, seq, result };
     const changes = changesSince(result, d);
-    const cues = new Map([...result.cues, ...d.cues].map(x => [x.id,x]));
+    const earlier = new Map(result.cues.map(x => [x.id,x]));
+    const latest = new Map(d.cues.map(x => [x.id,x]));
     const item = ({kind,index,prior,now,fields,state:status,restore,id}) => {
-      const label = x => !x ? 'Absent' : kind === 'cue' ? cueLabel(x) : kind === 'shot' ?
+      const label = (x, cues) => !x ? 'Absent' : kind === 'cue' ? cueLabel(x) : kind === 'shot' ?
         shotLabel(x) : cueLabel(cues.get(id)) + ' · ' + x.performer + ' · ' + x.offset + ' ms · ' + x.gain + ' dB';
       const listen = kind === 'take' && prior ?
         `<audio controls preload="none" aria-label="Checkpoint take" src="/v1/files/${h(prior.job)}/${h(prior.file)}"></audio>` : '';
@@ -94,7 +95,7 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
         button(kind === 'take' ? 'Review performance' : 'Restore ' + kind, 'restoreItem', kind + '-' + index, 'tight') :
         '<small>Comparison only. Restore the compatible version from History or edit the current cut.</small>';
       return `<article><strong>${status} ${kind} · ${h(fields.join(', '))}</strong>
-        <p>Saved · ${h(label(prior))}</p><p>Current · ${h(label(now))}</p>
+        <p>Saved · ${h(label(prior,earlier))}</p><p>Current · ${h(label(now,latest))}</p>
         <details><summary>Full difference</summary><pre>${h(JSON.stringify({saved:prior ?? null,current:now ?? null},null,2))}</pre></details>
         ${listen + control}</article>`;
     };

@@ -245,6 +245,11 @@ if __name__ == "__main__":
     a = args.parse_args()
     folder = a.out.resolve()
     folder.mkdir(parents=True, exist_ok=False)
+    if a.paired and not a.practice:
+        subprocess.run(
+            [sys.executable, "-B", APP / "tests/map_browser.py", "--browser", a.browser],
+            cwd=APP, timeout=200, check=True,
+        )
     run = practice if a.practice else browser
     if a.paired:
         os.environ["STUDIO_CASE_VIEW"] = "Advanced"

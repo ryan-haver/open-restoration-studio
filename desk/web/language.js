@@ -383,17 +383,23 @@ function clearCue() {
   } catch {}
   cueBanner();
 }
+function ownsDraft(f, saved) {
+  return !!saved && !!f && typeof saved.stamp === 'string' && saved.stamp === f.draftStamp &&
+    saved.job === state.ep.versions.conform && saved.row.id === f.elements.namedItem('id').value;
+}
 function storeCue(force = false) {
   const f = $('[data-form=line]');
   if (!f || !state.ep) return false;
   const row = readRow(Object.fromEntries(new FormData(f)));
   const old = unfinished();
-  if (old && !force && (old.row.id !== row.id || old.job !== state.ep.versions.conform)) return false;
+  if (old && !force && !ownsDraft(f,old)) return false;
   try {
     const copy = persist() ? owned() : null;
     const base = state.ep.draft.cues.find(cue => cue.id === row.id) || null;
-    const raw = JSON.stringify({row,base,copy,stamp:tabId+'-'+performance.now(),job:state.ep.versions.conform,rev:state.ep.rev});
+    const stamp = tabId+'-'+performance.now();
+    const raw = JSON.stringify({row,base,copy,stamp,job:state.ep.versions.conform,rev:state.ep.rev});
     sessionStorage.setItem(keyFor(),raw);
+    f.draftStamp = stamp;
     if (copy) localStorage.setItem(copy,raw);
     cueBanner();
     return true;
@@ -425,7 +431,7 @@ function readRow(p) {
     uncertain: !!p.uncertain,
   };
 }
-function editor(id, alt, caption = '') {
+function editor(id, alt, caption = '', recovered) {
   const e = state.ep,
     c = e.results.conform.clock,
     rows = e.draft.cues,
@@ -493,6 +499,10 @@ function editor(id, alt, caption = '') {
     ),
   );
   const formNode = $('[data-form=line]');
+  formNode.draftStamp = recovered?.stamp;
+  if (unfinished() && !ownsDraft(formNode, unfinished())) {
+    formNode.insertAdjacentHTML('afterbegin','<small role="status">Another unfinished draft is protected. Autosave is paused. Use Keep draft to replace it or close and choose Recover draft.</small>');
+  }
   cueGuide(e.bible.entries, formNode);
   for (const input of [formNode.elements.start, formNode.elements.end]) {
     input.addEventListener('keydown', (ev) => {
@@ -649,8 +659,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     await save(name, p);
     if (
       name === 'cues' &&
-      $('[data-form=line]')?.elements.namedItem('id')?.value === unfinished()?.row.id &&
-      unfinished()?.job === state.ep.versions.conform
+      ownsDraft($('[data-form=line]'), unfinished())
     )
       clearCue();
     lastMark = null;
@@ -711,7 +720,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     if (state.ep !== episode || unfinished()?.stamp !== saved.stamp)
       throw Error('The draft or episode changed. Reopen the comparison.');
     const row = resolveDraft(comparison, choices);
-    editor(row.id, row, 'Combined draft. Check timing, speaker and wording before saving.');
+    editor(row.id, row, 'Combined draft. Check timing, speaker and wording before saving.', saved);
     menu().dataset.dirty = 'yes';
   };
   const fromLine = () => readRow(Object.fromEntries(new FormData($('[data-form=line]'))));
@@ -720,7 +729,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     if (
       state.ep &&
       menu().dataset.dirty &&
-      $('[data-form=line]')?.elements.namedItem('id')?.value === unfinished()?.row.id
+      ownsDraft($('[data-form=line]'), unfinished())
     )
       clearCue();
   });
@@ -740,7 +749,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       const prev = unfinished();
       if (
         prev &&
-        (prev.row.id !== fromLine().id || prev.job !== state.ep.versions.conform) &&
+        !ownsDraft($('[data-form=line]'),prev) &&
         !confirm('Replace the unfinished subtitle?')
       )
         return;
@@ -753,6 +762,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       if (!item || localStorage.getItem(item.key)!==item.raw) throw Error('This draft changed in another tab.');
       if (unfinished()) throw Error('Save or discard the current tab draft before copying another.');
       sessionStorage.setItem(keyFor(),JSON.stringify({...item.value,copy:null}));
+      cueBanner();
       handlers.restoreCue();
     },
     discardDraft: i => {
@@ -776,7 +786,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       }
       if (current && saved.rev !== e.rev) return showComparison(saved, current);
       editor(current?.id || '', { ...saved.row, uncertain: saved.row.uncertain || saved.rev !== e.rev },
-        'Recovered draft. Review before saving.');
+        'Recovered draft. Review before saving.', saved);
       menu().dataset.dirty = 'yes';
     },
     discardCue: () => {
