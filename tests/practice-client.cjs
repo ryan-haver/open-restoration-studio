@@ -138,6 +138,9 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await mirror.close();
   await p.bringToFront();
   await p.getByRole('button',{name:'Open comparison window'}).waitFor();
+  const [again] = await Promise.all([p.waitForEvent('popup'),click('Open comparison window')]);
+  await again.waitForSelector('canvas');
+  await p.bringToFront();
   await seek(2.4,'00:00:02.400');
   await p.locator('#waveform').press('a');
   await p.waitForFunction(()=>document.querySelector('#timeline').currentTime<2.3);
@@ -160,7 +163,7 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   assert.equal(await p.locator('dialog [name=start]').inputValue(), '5960');
   assert.equal(await p.locator('dialog [name=end]').inputValue(), '6000');
   await p.keyboard.press('Escape');
-  await click('Load practice subtitles');
+  await Promise.all([again.waitForEvent('close'),click('Load practice subtitles')]);
   await p.locator('button.cue').nth(2).waitFor();
   assert.deepEqual(
     (await episode()).draft.cues.map((c) => [c.in, c.out]),

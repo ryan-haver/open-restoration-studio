@@ -252,6 +252,47 @@ class Edits(unittest.TestCase):
             with self.assertRaises(Problem):
                 cue(base | bad, 0, 2000, "id")
 
+    def test_treatment_finding_bounds(self):
+        from desk import notes
+        from desk.core import code, encode
+
+        with self.st.db:
+            ep = self.st.get(self.key)
+            for kind, result in (
+                ("conform", {"clock": {"frames": 200}, "localSize": [80, 60]}),
+                ("sample", {"range": [30, 90]}),
+            ):
+                jid = code()
+                ep["versions"][kind] = jid
+                self.st.sql(
+                    "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) "
+                    "VALUES(?,?,1,?,'done','','','',?)",
+                    jid,
+                    self.key,
+                    kind,
+                    encode(result),
+                )
+            self.st.update(ep, "fixture", {})
+        area = dict(x=3, y=4, w=6, h=8)
+        args = dict(
+            reference=ep["versions"]["conform"],
+            area=area,
+            inspected=ep["versions"]["sample"],
+            note="Review",
+            track="picture",
+            severity="review",
+        )
+        for frame in (29, 90):
+            with self.assertRaisesRegex(Problem, "inside the inspected"):
+                self.edit("fileIssue", frame=frame, bookRev=0, **args)
+        for rev, frame in enumerate((30, 89)):
+            self.edit("fileIssue", frame=frame, bookRev=rev, **args)
+        entries = notes.book(self.st, "qc." + self.key)["entries"]
+        self.assertEqual(
+            [(r["frame"], r["area"], r["inspected"]) for r in entries],
+            [(frame, area, args["inspected"]) for frame in (30, 89)],
+        )
+
     def test_project_forecast(self):
         from desk import notes
         from desk.core import code, encode

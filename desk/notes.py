@@ -82,7 +82,8 @@ def edit(st, ep, action, p):
             except ValueError as exc:
                 raise Problem("Choose a valid deadline.") from exc
         if action == "fileIssue":
-            clock = st.results(ep).get("conform", {}).get("clock")
+            results = st.results(ep)
+            clock = results.get("conform", {}).get("clock")
             require(clock, "Prepare the reference first.")
             item = dict(
                 id=code(),
@@ -101,9 +102,19 @@ def edit(st, ep, action, p):
                     in (ep["versions"].get("render"), ep["versions"].get("sample")),
                     "Review the current treatment before filing this finding.",
                 )
+                kind = (
+                    "render"
+                    if p["inspected"] == ep["versions"].get("render")
+                    else "sample"
+                )
+                start, end = results[kind]["range"]
+                require(
+                    start <= item["frame"] < end,
+                    "Choose a frame inside the inspected treatment.",
+                )
                 item["inspected"] = p["inspected"]
             if p.get("area") is not None:
-                ref = st.results(ep)["conform"]
+                ref = results["conform"]
                 require(
                     p.get("reference") == item["reference"],
                     "Mark the current reference.",
