@@ -518,34 +518,7 @@ class Store:
             if action == "applyMap":
                 reconform.apply(self, ep, p)
             elif action == "restoreItem":
-                require(p.get("checked") is True and not self.sql(
-                    "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')", key
-                ).fetchone(), "Confirm the change and wait for episode jobs.")
-                saved = editorial.compare(self, ep, p.get("seq"))
-                require(saved["same"], "Restore only on the same reference.")
-                kind = one(p.get("kind"), ("cue","shot","take"))
-                choices = saved["ranges"] if kind == "shot" else saved["cues"]
-                index = number(p.get("index"), 0, len(choices)-1)
-                item = choices[index]
-                d = ep["draft"]
-                if kind == "cue":
-                    rows = [r for r in d["cues"] if r["id"] != item["id"]] + [item]
-                    stage = amend(d, "cues", {"cues": sorted(rows, key=lambda r:r["in"])}, results)
-                elif kind == "shot":
-                    ranges = d["ranges"]
-                    match = next((i for i,r in enumerate(ranges)
-                                  if (r["first"],r["end"]) == (item["first"],item["end"])), None)
-                    require(match is not None, "Shot boundaries have changed.")
-                    ranges[match] = item
-                    treatments.review_shots(ep, results, {"ranges":ranges}, self)
-                    stage = "sample"
-                else:
-                    take = saved["selected"].get(item["id"])
-                    require(take, "Choose a checkpoint with a selected take.")
-                    casting.choose_take(self, ep, dict(take, reviewer=p.get("reviewer"), heard=True))
-                    stage = "mix"
-                self.invalidate(ep, stage)
-                self.update(ep, action, {"point":p["seq"], "kind":kind, "index":index})
+                editorial.restore_items(self, ep, results, p)
             elif action in notes.ACTIONS:
                 notes.edit(self, ep, action, p)
             elif action in editorial.ACTIONS:

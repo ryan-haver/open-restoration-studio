@@ -86,6 +86,7 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
     const changes = changesSince(result, d);
     const earlier = new Map(result.cues.map(x => [x.id,x]));
     const latest = new Map(d.cues.map(x => [x.id,x]));
+    const selected = new Map();
     const item = ({kind,index,prior,now,fields,state:status,restore,id}) => {
       const label = (x, cues) => !x ? 'Absent' : kind === 'cue' ? cueLabel(x) : kind === 'shot' ?
         shotLabel(x) : cueLabel(cues.get(id)) + ' · ' + x.performer + ' · ' + x.offset + ' ms · ' + x.gain + ' dB';
@@ -97,6 +98,7 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
       return `<article><strong>${status} ${kind} · ${h(fields.join(', '))}</strong>
         <p>Saved · ${h(label(prior,earlier))}</p><p>Current · ${h(label(now,latest))}</p>
         <details><summary>Full difference</summary><pre>${h(JSON.stringify({saved:prior ?? null,current:now ?? null},null,2))}</pre></details>
+        ${restore && kind !== 'take' ? check('Include ' + kind + ' ' + (index+1),kind+'-'+index,selected.has(kind+'-'+index)) : ''}
         ${listen + control}</article>`;
     };
     openDialog(
@@ -107,11 +109,28 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
           '<div class="grid">' +
           select('Track','compareTrack',{all:'All tracks',cue:'Subtitles',shot:'Picture',take:'Takes'},'all') +
           select('Change','compareChange',{all:'All changes',Added:'Added',Removed:'Removed',Changed:'Changed'},'all') +
-          '</div><small role="status" id="changeCount"></small><div id="differences" class="cues"></div>' :
+          '</div><small role="status" id="changeCount"></small><div id="differences" class="cues"></div><div id="multiRestore" hidden></div>' :
           '<p>Individual restoration needs the same prepared reference.</p>'),
     );
     if (result.same) {
-      const node = $('#differences');
+      const node = $('#differences'), summary = $('#multiRestore');
+      node.addEventListener('input',event=>{
+        const field = event.target;
+        if (field.type !== 'checkbox') return;
+        event.stopPropagation();
+        const [kind,n] = field.name.split('-');
+        if (field.checked) selected.set(field.name,{kind,index:+n});
+        else selected.delete(field.name);
+        summary.hidden = !selected.size;
+        const picked = [...selected.keys()].join(', ');
+        summary.innerHTML = '<details><summary>Selected across all filters · '+selected.size+
+          '</summary><p>'+h(picked)+'</p></details>' + button('Restore selection','restoreSelection');
+      });
+      handlers.restoreSelection = async () => {
+        if (!selected.size || state.ep !== e) throw Error('Compare this checkpoint again.');
+        if (confirm('Restore all '+selected.size+' selected items as one edit, including filtered items? Recheck affected reviews, takes, mixes and delivery.'))
+          await apply('restoreItem',{seq,items:[...selected.values()],checked:true});
+      };
       const track = $('[name=compareTrack]'), status = $('[name=compareChange]');
       let shown, visible;
       handlers.moreDiff = () => {

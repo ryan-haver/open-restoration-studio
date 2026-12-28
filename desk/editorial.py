@@ -103,6 +103,61 @@ def compare(st, ep, seq):
     )
 
 
+def restore_items(st, ep, results, request):
+    """Validate the whole selection before recording a single history entry."""
+    from . import casting, treatments
+    from .store import amend
+    from .core import number, one
+
+    require(request.get("checked") is True and not st.sql(
+        "SELECT 1 FROM jobs WHERE episode=? AND state IN ('queued','running','stopping')",
+        ep["id"]).fetchone(), "Confirm the change and wait for episode jobs.")
+    saved = compare(st, ep, request.get("seq"))
+    require(saved["same"], "Restore only on the same reference.")
+    selected = request.get("items", [request])
+    require(type(selected) is list and 1 <= len(selected) <= 8000, "Select cues or shots to restore.")
+    d = ep["draft"]
+    rows = {r["id"]: r for r in d["cues"]}
+    ranges = {(r["first"],r["end"]): r for r in d["ranges"]}
+    stages, seen = set(), set()
+    for selection in selected:
+        require(type(selection) is dict, "Check each selection.")
+        kind = one(selection.get("kind"), ("cue","shot","take"))
+        choices = saved["ranges"] if kind == "shot" else saved["cues"]
+        index = number(selection.get("index"), 0, len(choices)-1)
+        require((kind,index) not in seen, "Select an item only once.")
+        seen.add((kind,index))
+        item = choices[index]
+        if kind == "cue":
+            rows[item["id"]] = item
+            stages.add("translation")
+        elif kind == "shot":
+            key = (item["first"], item["end"])
+            require(key in ranges, "Shot boundaries have changed.")
+            ranges[key] = item
+            stages.add("sample")
+        else:
+            require("items" not in request, "Review performances separately.")
+            take = saved["selected"].get(item["id"])
+            require(take, "Choose a checkpoint with a selected take.")
+            casting.choose_take(st, ep, dict(take, reviewer=request.get("reviewer"), heard=True))
+            stages.add("mix")
+    if "translation" in stages:
+        amend(d, "cues", {"cues":sorted(rows.values(),key=lambda r:r["in"])},results)
+        st.invalidate(ep, "translation")
+    if "sample" in stages:
+        treatments.review_shots(ep, results, {"ranges":list(ranges.values())}, st)
+        st.invalidate(ep, "sample")
+    if "mix" in stages:
+        st.invalidate(ep, "mix")
+    receipt = {"point": request["seq"]}
+    if "items" in request:
+        receipt["items"] = sorted(seen)
+    else:
+        receipt["kind"], receipt["index"] = next(iter(seen))
+    st.update(ep, "restoreItem", receipt)
+
+
 def restore(st, ep, target):
     previous = ep["draft"]
     d = target["draft"]

@@ -35,6 +35,26 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       assert.equal(await p.locator('[name=uncertain]').isChecked(),true);
       assert.equal(await p.locator('#view [aria-pressed=true]').getAttribute('value'),view.toLowerCase());
       assert.deepEqual(errors,[]);
+      await click('Close');
+      await click('History');
+      await p.getByLabel('Checkpoint name').fill('Copied wording');
+      await click('Save checkpoint');
+      await p.locator('dialog[open]').waitFor({state:'detached'});
+      await p.locator('button.cue').click();
+      await p.locator('textarea[name=en]').fill('Later wording');
+      await click('Save subtitle');
+      await p.locator('button.cue',{hasText:'Later wording'}).waitFor();
+      await click('History');
+      await click('Compare');
+      await p.locator('[name=compareTrack]').selectOption('cue');
+      await p.getByLabel('Include cue 1').check();
+      await p.locator('[name=compareChange]').selectOption('Added');
+      assert.equal(await p.locator('#differences article').count(),0);
+      await audit(p,'Restore selection');
+      p.once('dialog',d=>d.accept());
+      await click('Restore selection');
+      await p.locator('button.cue',{hasText:'First'}).waitFor();
+      assert.deepEqual(errors,[]);
       console.log(channel,view,'OK');
     } catch(e) {
       console.log((await p.locator('body').innerText()).slice(-620),errors);

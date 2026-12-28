@@ -144,6 +144,43 @@ class Edits(unittest.TestCase):
         with self.assertRaises(Problem):
             self.edit("restoreItem", seq=point, index=0, kind="shot", checked=True)
 
+    def test_selection_is_one_edit_and_validates_the_final_timeline(self):
+        from desk import editorial
+        from desk.core import code, encode
+        from desk.store import validate_cues
+
+        ep = self.st.get(self.key)
+        with self.st.db:
+            jid = code()
+            ep["versions"]["conform"] = jid
+            self.st.sql(
+                "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,result) "
+                "VALUES(?,?,1,'conform','done','','','',?)", jid, self.key,
+                encode({"clock":{"frames":50,"end":2000,"lead":0,"fps":[25,1]},"localSize":[320,180]}),
+            )
+            self.st.update(ep,"fixture",{})
+        cues = validate_cues([{"in":0,"out":1000,"en":"One"},{"in":1000,"out":1900,"en":"Two"}],2000)
+        self.edit("cues",cues=cues)
+        self.edit("shots",ranges=[dict(first=0,end=50,use="clean")])
+        self.edit("savePoint",label="Start")
+        point = editorial.summary(self.st,self.key)["points"][0]["seq"]
+        self.edit("shots",ranges=[dict(first=0,end=50,use="scale")])
+        revised = [dict(cues[0],out=800),cues[1]|{"in":800}]
+        before = self.edit("cues",cues=revised)
+        a,b,shot = dict(kind="cue",index=0),dict(kind="cue",index=1),dict(kind="shot",index=0)
+        for invalid in [[shot,a],[a,a],[a,b,dict(kind="take",index=0)],[],[None]]:
+            with self.assertRaises(Problem):
+                self.edit("restoreItem",seq=point,items=invalid,checked=True)
+            self.assertEqual(self.st.get(self.key),before)
+        applied = self.edit("restoreItem",seq=point,items=[a,b,shot],checked=True)
+        self.assertEqual(applied["rev"],before["rev"]+1)
+        self.assertEqual(applied["draft"]["cues"],cues)
+        self.assertEqual(applied["draft"]["ranges"][0]["use"],"clean")
+        undo = editorial.summary(self.st,self.key)["undo"]["seq"]
+        reverted = self.edit("undoEdit",seq=undo,checked=True)
+        self.assertEqual(reverted["draft"]["cues"],revised)
+        self.assertEqual(reverted["draft"]["ranges"][0]["use"],"scale")
+
     def test_project_backup_and_verified_relink(self):
         from desk import backup, intake, notes
         from desk.core import code
