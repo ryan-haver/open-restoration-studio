@@ -1,5 +1,7 @@
 # Restoration Studio product plan
 
+[Completion sequence and release checks](completion.md)
+
 [Installed tools, usage and remaining qualification](professional-tools.md)
 
 Baseline aebcbc2074bf · December 2026 · [Current qualification](qualification.md)
