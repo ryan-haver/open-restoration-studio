@@ -47,7 +47,12 @@ def probe(p):
 
 
 srt = loc / "test.srt"
-srt.write_text("1\n00:00:01,010 --> 00:00:01,990\nSample.\n\n", encoding="utf-8-sig")
+srt.write_text(
+    "1\n00:00:01,010 --> 00:00:01,990\nSample.\n\n"
+    "2\n00:00:02,100 --> 00:00:02,900\nOther line.\n\n"
+    "3\n00:00:03,000 --> 00:00:03,900\nSample again.\n\n",
+    encoding="utf-8-sig",
+)
 cases = []
 for label, rate, vd, offset, ad in [
     ("exact", "25", 4, 0, 4),

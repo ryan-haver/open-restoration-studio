@@ -129,6 +129,7 @@ def exercise(folder, label, cmd, use_out):
             version=recovered["version"],
             jobs=jobs,
             notes=recovered["notes"],
+            actions=recovered["actions"],
             views=recovered["views"],
             widths=recovered["widths"],
             browserRecovery=True,
@@ -201,6 +202,14 @@ def exercise(folder, label, cmd, use_out):
 
 def check_evidence(detail):
     label = detail["test"]
+    if label.endswith("-review"):
+        expected = [
+            [view, "manual", task, "passed"]
+            for view in ("Easy", "Advanced")
+            for task in ("navigate and loop", "filtered keyboard boundaries", "switch while looping")
+        ]
+        if detail.get("actions") != expected:
+            raise RuntimeError("Expected one passing Review journey per action and view.")
     if label == "unit" and (
         not detail["ran"] or detail["skipped"] or detail["expectedFailures"]
     ):

@@ -146,27 +146,57 @@ async function restoreNotes(page, file, allow = false) {
         await audit(source, view + ' ' + panel);
       }
     }
-    assert.equal(await source.locator('#seek').inputValue(), '27');
-    await source.locator('#prevCue').click();
-    assert.equal(await source.locator('#seek').inputValue(), '26');
-    await source.locator('#repeatCue').click();
-    await button(source, 'Easy').click();
-    await button(source, 'Stop loop').click();
-    await button(source, 'Advanced').click();
-    await source.locator('#seek').focus();
-    await source.keyboard.press('Home');
-    await source.locator('#nextCue').click();
-    assert.equal(await source.locator('#seek').inputValue(), '26');
-    await source.locator('#forward').click();
-    assert.equal(await source.locator('#seek').inputValue(), '27');
-    await source.locator('#help').click();
-    await source.getByLabel('Enable character shortcuts').uncheck();
-    await source.keyboard.press('Escape');
-    await source.keyboard.press('[');
-    assert.equal(await source.locator('#seek').inputValue(), '27');
-    await source.locator('#help').click();
-    await source.getByLabel('Enable character shortcuts').check();
-    await source.keyboard.press('Escape');
+    report.actions = [];
+    for (const view of ['Easy', 'Advanced']) {
+      const page = await open(browser, origins[0]);
+      const otherView = view === 'Easy' ? 'Advanced' : 'Easy';
+      await button(page, view).click();
+      await page.locator('[data-panel=subs]').click();
+      const seek = page.locator('#seek');
+      const frame = async (value) => assert.equal(await seek.inputValue(), String(value));
+      await frame(27);
+      await page.locator('#prevCue').click();
+      await frame(26);
+      await page.locator('#repeatCue').click();
+      await button(page, 'Stop loop').click();
+      await seek.press('Home');
+      await page.locator('#nextCue').click();
+      await frame(26);
+      report.actions.push([view, 'manual', 'navigate and loop', 'passed']);
+      await page.locator('#help').click();
+      await page.getByLabel('Enable character shortcuts').uncheck();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('[');
+      await frame(26);
+      await page.setViewportSize({ width: 320, height: 740 });
+      await page.locator('#search').fill('Sample');
+      assert.equal(await page.locator('#cues [data-cue]').count(), 2);
+      for (const id of ['prevCue', 'repeatCue', 'nextCue'])
+        assert(await page.locator('#' + id).isVisible(), view + ' visible ' + id);
+      const press = async (id) => {
+        await page.locator('#' + id).focus();
+        await page.keyboard.press('Enter');
+      };
+      await press('nextCue');
+      await frame(75);
+      await press('nextCue');
+      await page.getByText('No later matching cue.', { exact: true }).first().waitFor();
+      await frame(75);
+      await press('prevCue');
+      await frame(26);
+      await press('prevCue');
+      await frame(26);
+      report.actions.push([view, 'manual', 'filtered keyboard boundaries', 'passed']);
+      await press('repeatCue');
+      await button(page, otherView).click();
+      await button(page, 'Stop loop').click();
+      await button(page, view).click();
+      assert.equal(await page.locator('#repeatCue').innerText(), 'Loop cue');
+      assert.equal(await page.locator('#search').inputValue(), 'Sample');
+      assert.match(page.url(), /cut=E001/);
+      report.actions.push([view, 'manual', 'switch while looping', 'passed']);
+      await page.context().close();
+    }
     await button(source, 'Easy').click();
     await source.locator('[data-panel=audio]').click();
     report.version = browser.version();

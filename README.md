@@ -32,7 +32,7 @@ Open [Projects](http://127.0.0.1:8777/), choose **Try a sample** and select **Op
 
 ## How you can work
 
-Start in **Easy** for guidance at each step. **Advanced** shows a denser workspace, live project counts, source details and extra subtitle controls. Switch views without submitting edits. Use **Ctrl+K** or **Command+K** in Projects to find an episode.
+Start in **Easy** for guidance at each step. **Advanced** shows a denser workspace, live project counts and source details. Both views have the same subtitle navigation, filtering and looping controls. Switch views without submitting edits. Use **Ctrl+K** or **Command+K** in Projects to find an episode.
 
 Choose how much work to automate separately when creating a project.
 

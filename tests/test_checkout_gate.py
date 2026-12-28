@@ -14,6 +14,18 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parent), *sys.path]
 
 
 class CheckoutGate(unittest.TestCase):
+    def test_both_review_views_required(self):
+        cases = [
+            [view, "manual", task, "passed"]
+            for view in ("Easy", "Advanced")
+            for task in ("navigate and loop", "filtered keyboard boundaries", "switch while looping")
+        ]
+        runner.check_evidence({"test": "chrome-review", "actions": cases})
+        for rows in (None, cases[:3], cases + cases[:1], cases[1:] + cases[:1],
+                     [row[:3] + ["skipped"] for row in cases]):
+            with self.assertRaises(RuntimeError):
+                runner.check_evidence({"test": "chrome-review", "actions": rows})
+
     def check_run(self, before, after, require_clean=True):
         with TemporaryDirectory() as d:
             out = Path(d) / "receipt"

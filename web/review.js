@@ -290,7 +290,6 @@ export class Review {
     if (!this.i) return;
     const p = this.p;
     const loop = p.loop ? 'Stop loop' : 'Loop cue';
-    $('repeatCue').parentElement.classList.toggle('advanced-only', !p.loop);
     if ($('repeatCue').textContent !== loop) $('repeatCue').textContent = loop;
     if (this.panel === 'subs' && (force || this.last !== p.active)) {
       const was = this.rows.get(this.last);
