@@ -43,9 +43,7 @@ const run = async () => {
   const actions = [];
   const sizes = async (name) => {
     const observed = await p.locator('#view [aria-pressed=true]').getAttribute('value');
-    const switching = name === 'switched-picture';
-    assert.equal(observed, (switching ? (view === 'Easy' ? 'Advanced' : 'Easy')
-      : name === 'advanced-start' ? 'Advanced' : view).toLowerCase(), name);
+    assert.equal(observed, view.toLowerCase(), name);
     for (const width of [320, 390, 768, 1024, 1420]) {
       await p.setViewportSize({ width, height: 915 });
       const result = await p.evaluate(() => ({
@@ -86,9 +84,9 @@ const run = async () => {
       widths.push([name, width]);
     }
     const policy = ['batch', 'episodes', 'recipe', 'hold', 'automated'].includes(name)
-      ? 'automated' : ['start', 'advanced-start', 'guide', 'project', 'library', 'backups', 'worker', 'disc-map'].includes(name)
+      ? 'automated' : ['start', 'restored-view', 'guide', 'project', 'library', 'backups', 'worker', 'disc-map'].includes(name)
         ? 'workspace' : 'manual';
-    actions.push([view, policy, name, 'passed']);
+    actions.push([observed === 'easy' ? 'Easy' : 'Advanced', policy, name, 'passed']);
   };
   let testedRepair = false, testedFinding = false;
   const shotReport = async () => {
@@ -222,16 +220,16 @@ const run = async () => {
     await click(view);
     await sizes('start');
     await audit(p, 'First use');
-    const advanced = p.locator('#view [value=advanced]');
-    await advanced.focus();
+    const opposite = view === 'Easy' ? 'advanced' : 'easy';
+    const alternate = p.locator('#view [value=' + opposite + ']');
+    await alternate.focus();
     await p.keyboard.press('Enter');
+    assert.equal(await alternate.getAttribute('aria-pressed'), 'true');
+    await click(view);
     await p.reload();
     await show('[data-ready=true]');
-    assert.equal(await advanced.getAttribute('aria-pressed'), 'true');
-    await sizes('advanced-start');
-    await audit(p, 'Advanced');
-    await click('Easy');
-    await click(view);
+    await sizes('restored-view');
+    await audit(p, view + ' after reload');
     await p.getByRole('button', { name: 'Studio guide', exact: true }).focus();
     await p.keyboard.press('Enter');
     await show('dialog[open]');

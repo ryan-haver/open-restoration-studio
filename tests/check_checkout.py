@@ -204,7 +204,7 @@ def exercise(folder, label, cmd, use_out):
 
 def check_views(rows, required):
     automated = {"batch", "episodes", "recipe", "hold", "automated"}
-    workspace = {"start", "advanced-start", "guide", "project", "library", "backups", "worker", "disc-map"}
+    workspace = {"start", "restored-view", "guide", "project", "library", "backups", "worker", "disc-map"}
     expected = {
         (view, "automated" if name in automated else "workspace" if name in workspace else "manual",
          name, "passed")
@@ -270,7 +270,7 @@ def check_evidence(detail):
                 "practice-start",
                 "practice-setup",
                 "practice-media",
-                "switched-picture",
+                "resumed-picture",
                 "comparison",
                 "detail",
                 "practice-english",
@@ -281,7 +281,7 @@ def check_evidence(detail):
         else:
             required = {
                 "start",
-                "advanced-start",
+                "restored-view",
                 "guide",
                 "project",
                 "ingest",

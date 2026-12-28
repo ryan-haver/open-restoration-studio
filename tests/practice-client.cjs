@@ -47,10 +47,12 @@ module.exports = async ({ p, base, events, sizes, click, show, approvePicture })
   await length.fill('6');
   const previous = await episode();
   await click(view === 'Easy' ? 'Advanced' : 'Easy');
-  await sizes('switched-picture');
+  assert.equal(await p.locator('#view [aria-pressed=true]').getAttribute('value'),
+    view === 'Easy' ? 'advanced' : 'easy');
   assert.equal(await length.inputValue(), '6');
   assert.equal((await episode()).rev, previous.rev);
   await click(view);
+  await sizes('resumed-picture');
   assert.equal(await length.inputValue(), '6');
   assert.equal((await episode()).draft.mode, 'manual');
   await p.click('[data-act=mode]');

@@ -103,6 +103,6 @@ Use supplied, authorized audio and preserve an original soundtrack option. A mis
 ## First implementation milestone
 
 1. Record each existing user action and its location, role, prerequisite, side effects and recovery path in Projects and Review. Check both HTML and runtime visibility. Include keyboard, pointer and touch access.
-2. Start with filtered cue navigation. In [Review](../web/index.html), the action group and Previous and Next buttons currently use the advanced-only class. Check the dynamic Loop cue styling in [review.js](../web/review.js). Offer all three actions in a compact Easy group. Keep the common [view switch](../web/view.js) display-only.
+2. Start with filtered cue navigation. In [Review](../web/index.html), Previous, Next and Loop cue now share the same compact group. Check those controls with filters, narrow screens and character shortcuts disabled. Keep the common [view switch](../web/view.js) display-only.
 3. Create the parity test described in [the test plan](suite-acceptance.md#first-browser-test). Extend it to one full Practice journey before adding feature groups. Record the baseline usability measurements before introducing new controls.
 4. Deliver one small change at a time with operator instructions, regression cases and a rollback route. Review the actual diff and the recorded tests independently. Recheck fixes on the exact revision. Keep the [release checklist](completion.md) and feature results linked from the same candidate report.
