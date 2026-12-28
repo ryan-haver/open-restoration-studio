@@ -347,13 +347,14 @@ class Edits(unittest.TestCase):
             track="voice",
             bookRev=0,
             owner="alex",
-            note="Clipped @lee please review",
+            note="Clipped @lee. Please check with @kim.smith.",
         )
         self.assertEqual(before, self.st.get(self.key)["rev"])
         issues = notes.book(self.st, "qc." + self.key)
         key = issues["entries"][0]["id"]
         from studio_access import CURRENT
-        for user, expected in (("alex", "Assigned"), ("lee", "Mentioned"), ("le", None)):
+        for user, expected in (("alex", "Assigned"), ("lee", "Mentioned"), ("le", None),
+                               ("kim", None), ("kim.smith", "Mentioned")):
             token = CURRENT.set({"role": "editor", "id": user})
             try:
                 tasks = notes.review_tasks(self.st)
@@ -368,11 +369,24 @@ class Edits(unittest.TestCase):
             self.edit("approve")
         with self.assertRaisesRegex(Problem, "recheck"):
             self.edit("replyIssue", bookRev=1, id=key, state="closed", note="Skipped")
+        # Fill both limits before the final repair and recheck.
+        rows = issues["entries"]
+        rows[0]["thread"] *= 200
+        with self.st.db:
+            self.st.sql("UPDATE notebooks SET body=? WHERE scope=?",
+                        encode(rows), "qc." + self.key)
+        with self.assertRaisesRegex(Problem, "200 notes"):
+            self.edit("replyIssue", bookRev=1, id=key, state="open", note="More")
+        from unittest.mock import patch
+        limit = patch.object(notes, "MAX_NOTEBOOK_BYTES", len(encode(rows).encode()))
+        limit.start()
+        self.addCleanup(limit.stop)
         self.edit("replyIssue", bookRev=1, id=key, state="recheck", note="Retaken")
         self.assertEqual(notes.blockers(self.st, self.key), 1)
         self.edit("replyIssue", bookRev=2, id=key, state="closed", note="Auditioned")
         self.assertEqual(notes.blockers(self.st, self.key), 0)
         self.assertEqual(notes.review_tasks(self.st)["total"], 0)
+        self.assertEqual(len(notes.book(self.st, "qc." + self.key)["entries"][0]["thread"]), 202)
 
     def test_revocation_and_bounded_history(self):
         ep = self.st.get(self.key)

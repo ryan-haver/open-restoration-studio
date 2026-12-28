@@ -3,6 +3,7 @@ import {
   $,
   state,
   stages,
+  active,
   h,
   chip,
   bytes,
@@ -47,14 +48,16 @@ export function blocked(e) {
   if (e.goal === 'dub' && !e.includeMix) return ['voice', 'Approve a complete English mix first'];
   return null;
 }
-function conversions(e) {
+export function conversions(e) {
   const choices = Object.fromEntries(Object.entries(stages).filter(([key]) => key.startsWith('export_')));
   const missing = { ...state.desk.features.unavailableFormats };
   const { size, clock, masterBytes, streams } = e.results.master;
   const pal = size.join('x') === '720x576' && clock.fps.join('/') === '25/1' &&
     clock.aspect[0] * 576 !== clock.aspect[1] * 720;
   if (pal) missing.mxf = missing.pal_mxf;
-  if (clock.audioRate !== 48000) missing.mxf = 'requires a 48 kHz original';
+  if (e.results.master.tracks.some(t => t.kind === 'audio' && t.channels > 2))
+    missing.mxf = 'mono or stereo sound on every track';
+  if (clock.audioRate !== 48000) missing.mxf = 'a 48 kHz original';
   const ready = Object.fromEntries(Object.entries(choices).filter(([key]) => !missing[key.slice(7)]));
   const unavailable = Object.entries(choices).filter(([key]) => missing[key.slice(7)]);
   const estimate = masterBytes + size[0] * size[1] * clock.frames * 6 +
@@ -73,7 +76,7 @@ function conversions(e) {
     <p class="advanced-only">Keeps the program clock. Editing uses ProRes HQ. MXF uses DNxHR HQ or intra MPEG-2 for anamorphic PAL. Verify recipient requirements separately.</p>
     <p>Allow about ${bytes(estimate)} to start, plus space for the final ZIP. Estimate uses uncompressed frames and stereo sound. ${bytes(state.desk.available)} available.</p>
     ${unavailable.map(([key, label]) => `<small>${h(label)} needs ${h(missing[key.slice(7)])}.</small>`).join('')}
-    ${limited ? '<p>Ask an editor to queue a conversion.</p>' : running() ?
+    ${limited ? '<p>Ask an editor to queue a conversion.</p>' : e.jobs.some(active) ?
       '<p>Wait for the active job. See Activity for progress or cancellation.</p>' :
       !Object.keys(ready).length ? '<p>Check Local tools in the Studio guide.</p>' :
       form('convert', select('Output format', 'kind', ready, 'export_screening') + submit('Queue conversion'))}

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS notebooks (
  scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL
 );
 """
+MAX_NOTEBOOK_BYTES = 2_000_000
 ACTIONS = {"saveTerm", "removeTerm", "fileIssue", "replyIssue"}
 FIELDS = (
     "source",
@@ -50,6 +51,7 @@ def author():
 def edit(st, ep, action, p):
     shared = action in ("saveTerm", "removeTerm")
     scope = "series." + ep["project"] if shared else "qc." + ep["id"]
+    advancing = False
     released = ep["signatures"].get("release")
     current = book(st, scope)
     if type(p.get("bookRev")) is not int or p["bookRev"] != current["rev"]:
@@ -128,6 +130,10 @@ def edit(st, ep, action, p):
                 state != "closed" or item["state"] == "recheck",
                 "Submit the repair for recheck before closing.",
             )
+            # A full notebook must always permit repair and subsequent closure.
+            # Once full, no new finding, repeated reply or backwards transition
+            # can increase its size. The existing history stays intact.
+            advancing = (item["state"], state) in {("open", "recheck"), ("recheck", "closed")}
             item["state"] = state
         item.update(owner=owner, due=due)
         item["thread"].append(
@@ -141,12 +147,12 @@ def edit(st, ep, action, p):
                 note=text(p.get("note"), 600, lines=True),
             )
         )
-        require(len(item["thread"]) <= 200, "Start a follow-up after 200 notes.")
+        require(advancing or len(item["thread"]) <= 200, "Start a follow-up after 200 notes.")
         if item["severity"] == "block" and item["state"] != "closed":
             ep["signatures"].pop("release", None)
     data = encode(rows)
     require(
-        len(rows) <= 1000 and len(data.encode()) <= 2_000_000,
+        advancing or (len(rows) <= 1000 and len(data.encode()) <= MAX_NOTEBOOK_BYTES),
         "Notebook capacity reached.",
     )
     st.sql(
@@ -173,7 +179,7 @@ def review_tasks(st, offset=0):
     require(type(offset) is int and 0 <= offset <= 2**31, "Choose a valid inbox page.")
     me = author()
     local = CURRENT.get() is None
-    mention = re.compile(r"(?<![a-zA-Z0-9@._-])@" + re.escape(me) + r"(?![a-zA-Z0-9@._-])")
+    mention = re.compile(r"(?<![a-zA-Z0-9@._-])@" + re.escape(me) + r"(?![a-zA-Z0-9@_-]|\.+[a-zA-Z0-9@_-])")
     tasks = []
     for row in st.sql(
         "SELECT e.project,e.id,n.body FROM episodes e JOIN notebooks n ON n.scope='qc.'||e.id"

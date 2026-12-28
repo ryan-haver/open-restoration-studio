@@ -202,6 +202,11 @@ class Store:
         self.db.executescript(DDL + routing.SCHEMA + editorial.SCHEMA + notes.SCHEMA)
         with self.db:
             routing.restart(self)
+            orphan = self.sql(
+                "SELECT id,kind FROM jobs WHERE state IN ('running','stopping') LIMIT 1"
+            ).fetchone()
+            if orphan and orphan["kind"] in conversions.KINDS:
+                self.sql("INSERT OR IGNORE INTO settings VALUES ('shutdown',?)", orphan["id"])
             interrupted = self.sql(
                 "UPDATE jobs SET state='interrupted',ended=?,detail='Stopped during processing. Review and retry.' WHERE state IN ('running','stopping')",
                 now(),
@@ -876,6 +881,11 @@ class Store:
             with ownership(Path(lab), "gpu.lock"):
                 pass
         old = self.job(job)
+        if old["kind"] in conversions.KINDS:
+            attempt = safe(self.root, "attempts", ident(job))
+            # No input means the worker never received a conversion lease.
+            if safe(attempt, "input.json").exists():
+                conversions.clean_stage(self.root, old)
         with self.db:
             self.sql("DELETE FROM settings WHERE id='shutdown' AND value=?", job)
             self.record(self.get(old["episode"]), "shutdown checked", {"job": job})

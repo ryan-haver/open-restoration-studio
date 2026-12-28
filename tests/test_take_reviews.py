@@ -108,6 +108,8 @@ class TakeReview(TestCase):
         self.st.update.assert_not_called()
 
     def test_sample_residuals_and_retimed_take_identity(self):
+        with self.assertRaisesRegex(Problem, "two minutes"):
+            self.choose(offset=120000, offsetExtra=1)
         self.choose(offsetExtra=47, trimExtra=17, tailExtra=29)
         selected = self.d["selected"][self.line["id"]]
         self.assertEqual((selected["start"], selected["samples"], selected["fitMs"]), (48047, 47954, 1))

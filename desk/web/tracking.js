@@ -27,17 +27,38 @@ export async function readPatch(url, box, width, height, signal) {
   }
 }
 
-function samples(patch, box) {
+// Use only interior pixels. Box corners outside a narrow mark often belong
+// to a static background and can overwhelm motion of the protected detail.
+function interior(region, box) {
+  if (region.ellipse)
+    return (x, y) => ((2 * x + 1 - box.w) / box.w) ** 2 + ((2 * y + 1 - box.h) / box.h) ** 2 < 1;
+  if (!region.polygon) return () => true;
+  const mx = Math.max(...region.polygon.map(p => p[0]));
+  const my = Math.max(...region.polygon.map(p => p[1]));
+  const points = region.polygon.map(([x, y]) => [x * (box.w - 1) / mx, y * (box.h - 1) / my]);
+  return (x, y) => {
+    let inside = false;
+    let [a, b] = points.at(-1);
+    for (const [c, d] of points) {
+      if ((d > y) !== (b > y) && x < a + (c - a) * (y - b) / (d - b)) inside = !inside;
+      a = c;
+      b = d;
+    }
+    return inside;
+  };
+}
+
+function samples(patch, box, include) {
   const indices = [];
   // Bound the search to 24 × 24 evenly spaced source samples per candidate.
   for (let y = 0; y < box.h; y += Math.ceil(box.h / 24))
     for (let x = 0; x < box.w; x += Math.ceil(box.w / 24))
-      indices.push((box.y - patch.top + y) * patch.width + box.x - patch.left + x);
+      if (include(x, y)) indices.push((box.y - patch.top + y) * patch.width + box.x - patch.left + x);
   return indices;
 }
 
-function template(patch, box) {
-  return samples(patch, box).map((i) => patch.pixels[i]);
+function template(patch, box, include) {
+  return samples(patch, box, include).map((i) => patch.pixels[i]);
 }
 
 function textured(values) {
@@ -51,9 +72,9 @@ function error(a, b) {
   return sum / a.length;
 }
 
-function match(reference, patch, box) {
+function match(reference, patch, box, include) {
   const candidates = [];
-  const indices = samples(patch, box);
+  const indices = samples(patch, box, include);
   const x0 = Math.max(patch.left, box.x - radius);
   const y0 = Math.max(patch.top, box.y - radius);
   const x1 = Math.min(patch.left + patch.width - box.w, box.x + radius);
@@ -133,6 +154,7 @@ export async function trackForward(region, shot, cuts, read) {
   const stopped = (stop) => ({ previous, keys, scores, stop });
   if (Math.min(box.w, box.h) < 8 || Math.max(box.w, box.h) > 512)
     return stopped('Select a detail between 8 and 512 pixels on each side.');
+  const include = interior(region, box);
   let anchor, last;
   while (true) {
     const frame = box.frame + 1;
@@ -141,14 +163,15 @@ export async function trackForward(region, shot, cuts, read) {
     if (previous.length + keys.length >= 16) return stopped('Reached 16 motion keys.');
     if (elsewhere + previous.length + keys.length >= 48) return stopped('Reached 48 keys in this shot.');
     if (!anchor) {
-      anchor = last = template(await read(box.frame, box), box);
+      anchor = last = template(await read(box.frame, box), box, include);
+      if (anchor.length < 24) return stopped('Too few samples inside the shape. Adjust it or key by hand.');
       if (!textured(anchor)) return stopped('Include more distinctive detail in the starting box.');
     }
     const patch = await read(frame, box);
-    const found = match(last, patch, box);
+    const found = match(last, patch, box, include);
     if (found.stop) return stopped(found.stop + ' at frame ' + frame + '.');
     const next = { frame, x: found.x, y: found.y, w: box.w, h: box.h };
-    const values = template(patch, next);
+    const values = template(patch, next, include);
     if (!textured(values) || error(anchor, values) > 22)
       return stopped('Lost the original detail at frame ' + frame + '.');
     // This is a match score, not a probability. Corrections remain separate.

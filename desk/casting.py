@@ -292,6 +292,8 @@ def choose_take(st, ep, p):
     delay = number(p.get("offset", 0), -120000, 120000)
     trim = number(p.get("trim", 0), 0, 120000)
     end = number(p.get("tail", 0), 0, 120000)
+    require(abs(delay * 48 + extra["offsetExtra"]) <= 120000 * 48,
+            "Keep take offsets within two minutes.")
     sample = (row["in"] + delay) * 48 + extra["offsetExtra"]
     length = take["samples"] - (trim + end) * 48 - extra["trimExtra"] - extra["tailExtra"]
     require(

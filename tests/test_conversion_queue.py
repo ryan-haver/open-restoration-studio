@@ -35,6 +35,36 @@ class Conversion(IsolatedAsyncioTestCase):
         await conversions.stream(source, meta, send, lambda: None)
         self.assertEqual(received, [MIB, 14])
 
+    def test_crash_holds_conversion_scratch_until_confirmed(self):
+        from contextlib import closing
+        from desk.store import Store
+
+        job = dict(id=code(), kind="export_screening", lease=code())
+        with closing(Store(self.root)) as st:
+            project = st.project(dict(name="Work", language="English", mode="manual"))["id"]
+            episode = st.episode(project, dict(name="One"))
+            with st.db:
+                st.sql(
+                    "INSERT INTO jobs(id,episode,rev,kind,state,queued,fingerprint,inputs,lease) "
+                    "VALUES(?,?,1,?,'running','','','',?)",
+                    job["id"], episode["id"], job["kind"], job["lease"],
+                )
+        attempt = self.root / "attempts" / job["id"]
+        scratch = attempt / ("convert-" + job["lease"])
+        scratch.mkdir(parents=True)
+        record(attempt / "input.json", job)
+        with closing(Store(self.root)) as st:
+            self.assertTrue(st.paused())
+            self.assertEqual(st.hold(), job["id"])
+            with self.assertRaises(Problem):
+                st.acknowledge(job["id"], False)
+            self.assertTrue(scratch.exists())
+            st.acknowledge(job["id"], True)
+            self.assertFalse(scratch.exists())
+            self.assertTrue(st.paused())
+            self.assertIsNone(st.hold())
+            self.assertEqual(st.job_state(job["id"]), "interrupted")
+
     def test_cancelled_attempt_preserves_evidence_and_unrelated_files(self):
         job = dict(id=code(), kind="export_frames", lease=code())
         attempt = self.root / "attempts" / job["id"]

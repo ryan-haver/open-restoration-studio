@@ -146,7 +146,7 @@ export function activity() {
     (!b.team || b.team.role === "admin" ? backups(b) : "") +
     recovery(b, projects) +
     (b.hold
-      ? `<div class="panel stack"><h2>Check interrupted worker</h2><p>Restart the desk. Verify that the earlier job and its children have stopped, then confirm the device is available. Leave the lock file in place. The queue stays paused until you resume it.</p>${b.fault ? '' : button('Confirm worker stopped', 'acknowledge', b.hold)}</div>`
+      ? `<div class="panel stack"><h2>Check interrupted worker</h2><p>Restart the desk. Verify that the earlier job and its children have stopped, then confirm the device is available. Leave the lock file in place. For an interrupted conversion, confirmation clears its temporary conversion files. The queue stays paused until you resume it.</p>${b.fault ? '' : button('Confirm worker stopped', 'acknowledge', b.hold)}</div>`
       : '') +
     `<div class="stack">${
       b.jobs

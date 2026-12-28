@@ -270,6 +270,7 @@ def inspect_streams(dest, d, origin):
             dict(
                 index=index,
                 kind=kind,
+                **({"channels": row["channels"]} if kind == "audio" else {}),
                 language=tag,
                 codec=row["codec_name"],
                 title=title,
