@@ -85,15 +85,47 @@ Every profile includes 24-bit broadcast WAV files, any verified SRT and ASS side
 
 Run `python -B tests/interchange.py` with OpenTimelineIO 0.18.1 and otio-cmx3600-adapter 1.0.0 in the test environment. This optional local test checks exact frame indexes through two independent timeline readers. Always check drop-frame labels at a non-tenth minute and at ten minutes. Set both the FCM header and the frame separator. The CMX reader can interpret colon-only labels as non-drop even when the header says drop. The test also checks WebVTT through FFmpeg and parses TTML timing and multiline Unicode content. XML parsing does not certify a commissioning profile.
 
+## Comparing editions and correcting a session
+
+These steps work in Easy and Advanced. Use a project copy for rehearsal. A successful operation changes the working revision. Keep a checkpoint and confirm any affected approvals again before delivery.
+
+### Resolve two drafts
+
+Choose **Keep draft** to park the current subtitle. **Recover draft** compares the original, latest episode and local wording when the revision has moved. Review the combined line, decide each conflicting field and verify the timing. A field changed by only one writer keeps that change. A deleted line or replaced picture stays available to copy as text. A normal edit never silently replaces another parked draft. Keep device copies only on a private workstation.
+
+In **History → Compare**, filter by track and type of change. A split appears as a removed range plus new ranges. Select saved cues or matching shots and expand the selection summary to check items hidden by filters. **Restore selection** checks the final timeline once and creates one undo entry. An overlapping result, changed shot boundary or obsolete revision stops the whole change. Review each performance separately.
+
+### Match subtitles to another cut
+
+1. Prepare the earlier edition and a second, empty edition in the same project. Keep both on the same frame rate. In the new edition choose **English → Copy from another cut**.
+2. Choose the source. For cuts with identical frame positions and length, verify identity by eye before using the empty map. Otherwise open **Match changed scenes by frame**. Enter one span per line with old first frame, old exclusive end and new first frame. Count from zero. For a 25-frame insertion at the start of a 100-frame scene enter `0,100,25`.
+3. Check the preview, especially repeated shots, leading silence and lines spanning edits. Adjacent ranges with unchanged offsets join automatically. Omitted cues remain in the original edition. Acknowledge them deliberately, then spot them manually on the new picture. Every copied cue needs bilingual review. Old takes, translations approved for the previous picture and release signatures stay with their original edition. Use Undo to reverse the copy.
+
+### Prepare another language or an access track
+
+Under **English → Languages and access captions** start from a single event or import UTF-8 SRT or plain WebVTT. Enter a distinct track name and language tag. Use **Review track** to correct individual events, including signs and sound descriptions. Move simultaneous lines to different positions. Check them at native size on the target player. The automatic layout checks only screen for same-position overlap, two lines and 42 characters per line.
+
+Download a draft and check timing, readability and wording. Ask a separate approver in a team workspace to approve the track. Download the approved WebVTT separately. The player file contains public text and positions at 10% or 85%. Reimport preserves these positions. Private event classifications and approval history stay in Studio. Withdrawing a track requires separate recall of distributed files. The master ZIP still contains its normal English deliverables. Caption changes require new master and delivery checks.
+
+### Combine two studio recordings
+
+Prepare two dry actor takes for the same approved line and performer. Clear any pending pickup issues. In **Audition → Combine recordings**, listen to the base and pickup, choose the start and end of the replacement, and choose where to start reading the pickup. A crossfade at each edge fits inside the replacement. Open **Fine adjustment** to add individual samples to each millisecond value. One millisecond is 48 samples. For a precise boundary use a whole millisecond plus 0–47 samples.
+
+**Prepare edited take** creates another audition choice. It keeps the base duration and both originals. Check both splices with headphones, then audition against picture before selecting it. The edit never selects or releases itself. Use a new recording for clipped material. This operation combines a single insert with one dry take. Live punch recording, multiple comp lanes and calibrated booth loopback still need separate trials.
+
+### Correct a moving outline
+
+On a later frame choose the saved polygon under **Motion key target**. Select **Adjust corners at this frame** and move individual X,Y pairs. Keep the same order and number of corners. Review the frames in between. Studio checks interpolated vertices before saving and reports the first invalid frame. Add an intermediate key or adjust the offending shape. Inspect moving faces, hands and lettering in both the reference and export.
+
 ## Qualification still required
 
 | Plan | Remaining work |
 |---|---|
-| E1–E6 | Broader revision diff, multi-tab draft conflicts, all-form recovery, movable picture and effects tracks, physical dual display, new-cut reconform and clean-machine trials. |
-| R1–R5 | Per-key shape deformation and occlusion recovery, independent measurement of scratch and grain repair, shot matching, reference grading, calibrated scopes, model-driven redraw and sustained GPU tests. |
+| E1–E6 | Time and operator history filters, cross-device conflicts, all-form recovery, movable picture and effects tracks, physical dual display, shared assets and picture reconform, clean-machine trials. |
+| R1–R5 | Occlusion recovery and annotated shape validation, independent measurement of scratch and grain repair, shot matching, reference grading, calibrated scopes, model-driven redraw and sustained GPU tests. |
 | Q1–Q2 | Measure false positives and missed defects, verify challenging dialogue, faces and crowd motion on approved source material. |
-| L1–L3 | Editorial review across dialects, bitmap OCR, complex text import, word-level speech alignment, multiple target languages, master placement, style profiles and full SDH workflows. |
-| A1–A4 | Real booth loopback, sample-accurate punches, take comping, independent audition checks, reusable voice profiles with consent lifecycle, separation, ambience and multichannel engineering. |
+| L1–L3 | Editorial review across dialects, bitmap OCR, complex text import, word-level speech alignment, multilingual package delivery, master placement, style profiles and full SDH workflows. |
+| A1–A4 | Real booth loopback, sample-accurate punches, multi-lane comping, independent audition checks, reusable voice profiles with consent lifecycle, separation, ambience and multichannel engineering. |
 | D1–D3 | Batch and recipient presets, target-specific compatibility and external interchange tests, IMSC, SCC, STL, NLE/DAW timelines, AAF and IMF package authoring and independent validation. |
 | C1–C3 | Notification routing, freehand marks, conflict resolution, project-specific permissions, forecast calibration, webhooks, scheduled recovery and distributed workers with deployment drills. |
 
