@@ -7,7 +7,7 @@ export function pickups(e) {
     if (!t.current) continue;
     const choice = e.draft.selected[t.cue];
     const note = e.draft.takeReviews?.[t.cue]?.[t.job];
-    if (note?.pickup && (!choice || choice.job === t.job) && !pending.has(t.cue))
+    if (note?.pickup && (!choice || choice.job === t.job || choice.parents?.includes(t.job)) && !pending.has(t.cue))
       pending.set(t.cue, note.comment);
   }
   return pending;

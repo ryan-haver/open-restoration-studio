@@ -112,6 +112,36 @@ module.exports = async ({ p, base, root, events, sizes, click, show }) => {
   await show('[data-act=chooseTake]');
   assert.equal(await p.locator('[data-act=nextPickup]').count(), 0);
   events.push('rated take, directed pickup, retained selection and clearance');
+  // The fake microphone can clip. Use two level-controlled fixture recordings
+  // for the edit, retaining and checking the original microphone selection.
+  for (const [label,divisor] of [['base',2],['pickup',4]]) {
+    const alternate = Buffer.from(wav);
+    for (let i=44;i<alternate.length-2;i+=3) {
+      const value = Math.round(alternate.readIntLE(i,3)/divisor);
+      alternate.writeIntLE(value,i,3);
+    }
+    await p.locator('#takeInput').setInputFiles({name:label+'.wav',mimeType:'audio/wav',buffer:alternate});
+    const option = f('takeRequest').locator('option',{hasText:label+'.wav'});
+    await option.waitFor({state:'attached'});
+    await f('takeRequest').locator('[name=asset]').selectOption(await option.getAttribute('value'));
+    await f('takeRequest').locator('[name=session]').fill('Fixture '+label);
+    await click('Prepare recorded take');
+    await p.getByText('Fixture '+label,{exact:true}).first().waitFor();
+  }
+  await click('Combine recordings');
+  for (const [name,label] of [['base','base'],['insert','pickup']]) {
+    const field = f('compTake').locator('[name='+name+']');
+    await field.selectOption(await field.locator('option',{hasText:'Fixture '+label}).getAttribute('value'));
+  }
+  await f('compTake').locator('[name=start]').fill('20');
+  await f('compTake').locator('[name=end]').fill('140');
+  await f('compTake').locator('summary').click();
+  await f('compTake').locator('[name=startExtra]').fill('1');
+  await require('./accessibility.cjs')(p,'Combine dry recordings');
+  await click('Prepare edited take');
+  await p.getByText(/Edited take · samples 961–6719/).waitFor();
+  assert.equal(await p.locator('[data-act=chooseTake]').count(),4);
+  events.push('sample edit with two dry originals preserved');
   await click('Open mix');
   await click('Preview dialogue');
   await show('[src$="/performance.mp4"]');

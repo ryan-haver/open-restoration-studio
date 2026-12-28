@@ -124,6 +124,27 @@ def line_basis(ep, row):
     )
 
 
+def comp_plan(st, ep, row, settings):
+    require(type(settings) is dict, "Choose two actor takes.")
+    sources = []
+    for key in ("base", "insert"):
+        job = ident(settings.get(key))
+        take, _ = current_take(st, ep, row, job)
+        require(take["kind"] == "recorded" and not take.get("comp")
+                and not take.get("clipped") and not pickup_requested(ep["draft"],row["id"],job),
+                "Choose two current, unclipped actor recordings without a pickup hold.")
+        sources.append(dict(job=job, file=take["file"], sha=take["sha"],
+                            source=take["source"], samples=take["samples"]))
+    base, insert = sources
+    require(base["job"] != insert["job"] and base["source"] != insert["source"],
+            "Choose a different recording for the pickup.")
+    start = number(settings.get("start"),0,base["samples"]-1)
+    end = number(settings.get("end"),start+1,base["samples"])
+    offset = number(settings.get("offset"),0,insert["samples"]-(end-start))
+    fade = number(settings.get("fade"),0,(end-start)//2)
+    return dict(base=base["job"],insert=insert["job"],start=start,end=end,offset=offset,fade=fade,sources=sources)
+
+
 def prepare_take(st, ep, p):
     work_ready(ep)
     d = ep["draft"]
@@ -140,7 +161,11 @@ def prepare_take(st, ep, p):
         session=text(p.get("session"), 96),
         at=now(),
     )
-    if kind == "generated":
+    if p.get("comp") is not None:
+        require(kind == "recorded" and member["kind"]=="actor", "Combine actor recordings only.")
+        rows = [getcue(d, p.get("cue"))]
+        request["comp"] = comp_plan(st,ep,rows[0],p["comp"])
+    elif kind == "generated":
         require(
             member["kind"] == "stock" and p.get("authorized") is True,
             "Confirm the permission for this stock voice and performance.",
@@ -233,7 +258,11 @@ def pickup_requested(d, cue, job):
 
 
 def selected_pickup(d):
-    return any(pickup_requested(d, cue, s["job"]) for cue, s in d["selected"].items())
+    return any(
+        pickup_requested(d,cue,job)
+        for cue,s in d["selected"].items()
+        for job in (s["job"], *s.get("parents",[]))
+    )
 
 
 def review_take(st, ep, p):
@@ -264,7 +293,8 @@ def review_take(st, ep, p):
             del reviews[cue]
         if not reviews:
             del d["takeReviews"]
-    selected = d["selected"].get(cue, {}).get("job") == job
+    chosen = d["selected"].get(cue, {})
+    selected = chosen.get("job") == job or job in chosen.get("parents",[])
     st.invalidate(ep, "mix" if changed and selected else "master")
     st.update(ep, "take review", dict(
         cue=cue, job=job, reviewer=reviewer, rating=rating, pickup=pickup,
@@ -282,7 +312,9 @@ def choose_take(st, ep, p):
     job = ident(p.get("job"))
     take, basis = current_take(st, ep, row, job)
     require(
-        not pickup_requested(d, row["id"], job),
+        not pickup_requested(d, row["id"], job) and not any(
+            pickup_requested(d,row["id"],part["job"]) for part in take.get("comp",{}).get("sources",[])
+        ),
         "Resolve the pickup or choose another take.",
     )
     extra = {
@@ -327,6 +359,8 @@ def choose_take(st, ep, p):
         clip=take["clipped"],
         operator=text(p.get("reviewer"), 72),
     )
+    if take.get("comp"):
+        choice["parents"] = [part["job"] for part in take["comp"]["sources"]]
     d["selected"][row["id"]] = choice
 
 
@@ -395,6 +429,9 @@ def spec_inputs(st, ep, kind):
     inputs = {}
     if kind == "take" and (d.get("takeRequest") or {}).get("asset"):
         inputs["voice"] = st.data("assets", d["takeRequest"]["asset"])
+    if kind == "take" and (plan := (d.get("takeRequest") or {}).get("comp")):
+        row = getcue(d, d["takeRequest"]["lines"][0]["cue"])
+        require(plan==comp_plan(st,ep,row,plan), "Review this edit against the current takes.")
     if kind == "mix":
         if d["bed"]:
             inputs["effects"] = st.data("assets", d["bed"]["asset"])

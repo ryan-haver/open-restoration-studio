@@ -117,6 +117,38 @@ def measure(path):
     )
 
 
+def comp_take(spec, plan, destination):
+    """Replace a sample interval. Linear ramps have unity gain for identical sources."""
+    import numpy as np
+
+    def source(info):
+        path = safe(Path(spec["root"]), "editions", info["job"], info["file"], file=True)
+        require_file(path, info["sha"])
+        with wave.open(str(path),"rb") as src:
+            require(src.getframerate()==RATE and src.getnchannels()==1 and
+                    src.getsampwidth()==3 and src.getnframes()==info["samples"],
+                    "Reopen the original dry takes before combining.")
+            values = read24(src, info["samples"])
+            require(len(values)==info["samples"],"Incomplete dry recording.")
+            return values
+
+    base, insert = (source(entry) for entry in plan["sources"])
+    start,end,offset,fade = (plan[k] for k in ("start","end","offset","fade"))
+    n = end-start
+    require(0<=start<end<=len(base) and 0<=offset<=len(insert)-n and 0<=fade<=n//2,
+            "Keep the insert and crossfades inside both takes.")
+    region = base[start:end]
+    pickup = insert[offset:offset+n]
+    if fade:
+        ramp = ((np.arange(fade,dtype=np.float64)+1)/(fade+1))[:,None]
+        for span, amount in ((slice(0,fade),ramp),(slice(n-fade,n),1-ramp)):
+            region[span] = (1-amount)*region[span]+amount*pickup[span]
+    region[fade:n-fade] = pickup[fade:n-fade]
+    with wave.open(str(destination),"wb") as out:
+        out.setparams((1,3,RATE,len(base),"NONE","not compressed"))
+        write24(out,base)
+
+
 def produce(spec, out, report):
     ep = spec["episode"]
     d = ep["draft"]
@@ -125,6 +157,7 @@ def produce(spec, out, report):
     items = req["lines"]
     space(out, len(items) * 36 * MIB + 32 * MIB)
     generated = req["kind"] == "generated"
+    comp = req.get("comp")
     for item in items:
         row = casting.getcue(d, item["cue"])
         require(
@@ -175,6 +208,9 @@ def produce(spec, out, report):
             raise Problem(
                 "Local voice rendering failed. Check this profile, line length and sound runtime."
             ) from exc
+    elif comp:
+        require(member["kind"]=="actor" and member["permission"] and len(items)==1,
+                "Confirm this actor and recording before editing.")
     else:
         require(
             member["kind"] == "actor" and spec["voice"]["id"] == req["asset"],
@@ -187,9 +223,13 @@ def produce(spec, out, report):
         if generated:
             raw = out / f"voice-{i}.wav"
             (out.parent / raw.name).rename(raw)
+        elif comp:
+            raw = out / name
+            comp_take(spec, comp, raw)
         else:
             raw = asset_path(spec, spec["voice"])
-        normalized(raw, out / name, 1, 120)
+        if not comp:
+            normalized(raw, out / name, 1, 120)
         take = measure(out / name)
         cue = casting.getcue(d, item["cue"])
         start = round(take["onset"] / 48)
@@ -215,7 +255,8 @@ def produce(spec, out, report):
                 session=req["session"],
                 at=req["at"],
                 original=digest(raw),
-                source=raw.name if generated else req["asset"],
+                source=comp["sources"][0]["source"] if comp else raw.name if generated else req["asset"],
+                **({"comp":comp} if comp else {}),
                 suggestion=dict(
                     trim=leading,
                     tail=trailing,
@@ -408,7 +449,8 @@ def mix(spec, out, report):
         for flag, active in (
             ("Check cast permission", choice["scope"] != "release"),
             ("Clipped source", choice["clip"]),
-            ("Pickup requested", casting.pickup_requested(d, row["id"], choice["job"])),
+            ("Pickup requested", any(casting.pickup_requested(d, row["id"], job)
+                                     for job in (choice["job"],*choice.get("parents",[])))),
             ("Overrun", casting.fit_ms(choice["start"], choice["samples"], row["out"]) > 0),
         ):
             if active:

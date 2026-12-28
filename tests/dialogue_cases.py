@@ -319,7 +319,48 @@ async def perform(st, q, e, proof, use_models):
         e = await checked(st, q, e, "take")
         t = guide(st, e)
         assert t["original"] == proof["original"] and t["cue"] == ids[i]
+        if i == 0:
+            import numpy as np
+            second = st.root / "assets" / "pickup.wav"
+            ff("-f","lavfi","-i","sine=f=850:r=48000:d=1.4","-c:a","pcm_s24le",second)
+            e = attach(st,e,"take",second)
+            pickup = newest(st,e,"take")
+            e = change(st,e,"takeRequest",**(batch(e)|dict(asset=pickup,session="Pickup")))
+            e = await checked(st,q,e,"take")
+            insert = guide(st,e)
+            plan = dict(base=t["job"],insert=insert["job"],start=21001,end=35003,offset=123,fade=241)
+            request = batch(e)|dict(comp=plan,session="Combined")
+            for bad in [dict(base=insert["job"]),dict(offset=90000),dict(fade=7002)]:
+                rejects(Problem,change,st,e,"takeRequest",**(request|dict(comp=plan|bad)))
+            e = change(st,e,"takeRequest",**request)
+            e = await checked(st,q,e,"take")
+            combined = guide(st,e)
+            def samples(row):
+                path = st.root / "editions" / row["job"] / row["file"]
+                assert digest(path)==row["sha"]
+                with wave.open(str(path),"rb") as stream:
+                    return read24(stream,stream.getnframes()).astype(float)
+            old,part,new = map(samples,(t,insert,combined))
+            assert len(old)==len(new) and np.array_equal(old[:21001],new[:21001])
+            assert np.array_equal(old[35003:],new[35003:])
+            assert np.array_equal(new[21242:34762],part[364:13884])
+            ramp = np.arange(1,242)[:,None]/242
+            for start,offset,weight in [(21001,123,ramp),(34762,13884,1-ramp)]:
+                wanted = old[start:start+241]*(1-weight)+part[offset:offset+241]*weight
+                assert np.max(np.abs(wanted-new[start:start+241]))<=1/8388608
+            proof["comp"] = dict(samples=len(new),inserted=14002,fade=241)
+            t = combined
         e = select(st, e, t)
+        if i == 0:
+            from desk.casting import selected_pickup
+            parents = e["draft"]["selected"][ids[i]]["parents"]
+            assert parents == [plan["base"],plan["insert"]]
+            fields = dict(job=parents[1],cue=ids[i],comment="Review pickup",reviewer="Fixture director")
+            e = change(st,e,"reviewTake",**fields,pickup=True)
+            assert selected_pickup(e["draft"])
+            rejects(Problem, select, st, e, t)
+            e = change(st,e,"reviewTake",**fields,pickup=False)
+            assert not selected_pickup(e["draft"])
     assert digest(take) == proof["original"]
     return e
 

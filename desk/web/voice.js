@@ -161,11 +161,61 @@ function reviewSummary(e, t) {
     ${note.comment ? `<p class="script-line">${h(note.comment)}</p>` : ''}</div>`;
 }
 
+const compSources = (e, row) => e.takes.filter(t => t.cue === row.id && t.current &&
+  t.kind === 'recorded' && !t.comp && !t.clipped && !e.draft.takeReviews?.[row.id]?.[t.job]?.pickup);
+
+function compDialog(e,row) {
+  const recordings = compSources(e,row);
+  const options = Object.fromEntries(recordings.map(t=>[t.job,
+    t.session+' · '+(t.samples/48000).toFixed(3)+' s · '+t.job.slice(0,6)]));
+  const base = recordings[0], insert = recordings.find(t=>t.source!==base.source);
+  if (!insert) throw Error('Prepare two different, cleared recordings first.');
+  const duration = Math.min(base.samples,insert.samples);
+  const ms = (label,name,n) => input(label+' (ms)',name,n,'type="number" step="any" min="0" max="120000" required');
+  openDialog('Combine recordings', form('compTake',
+    '<p>Replace part of a dry take with a pickup. The first and last fades sit inside that interval. This creates a new take for audition and leaves both originals intact.</p>' +
+    select('Base recording','base',options,base.job) +
+    '<audio controls preload="metadata" aria-label="Base recording" id="baseListen"></audio>'+
+    '<div class="grid">'+ms('Replace from','start',0)+ms('Stop before','end',Math.floor(duration/48))+'</div>' +
+    select('Pickup recording','insert',options,insert.job)+
+    '<audio controls preload="metadata" aria-label="Pickup recording" id="insertListen"></audio>'+
+    '<div class="grid">'+ms('Start pickup at','offset',0)+ms('Crossfade at each end','fade',Math.min(5,Math.floor(duration/96)))+'</div>'+
+    '<details><summary>Fine adjustment · 48 samples per millisecond</summary>' +
+    ['start','end','offset','fade'].map(key=>control('Extra samples · '+key,key+'Extra',0,0,47)).join('')+
+    '</details><output id="compReadout" role="status"></output>'+
+    input('Take name','session','Edited take','required maxlength="96"') + submit('Prepare edited take')));
+  const f = $('[data-form=compTake]');
+  const refresh = () => {
+    const p = Object.fromEntries(new FormData(f));
+    for (const key of ['base','insert']) {
+      const take = recordings.find(t=>t.job===p[key]);
+      const audio = $('#' + key + 'Listen');
+      if (audio.dataset.job!==take.job) {
+        audio.dataset.job=take.job;
+        audio.src=media(take,take.file);
+      }
+    }
+    const edit = compInput(p);
+    $('#compReadout').textContent = (edit.end-edit.start)+' samples from pickup · '+
+      edit.fade+' samples per crossfade · new take needs review';
+  };
+  f.addEventListener('input',refresh);
+  refresh();
+}
+
+function compInput(p) {
+  const edit = { base:p.base, insert:p.insert };
+  for (const key of ['start','end','offset','fade'])
+    edit[key] = Math.round(+p[key]*48) + Number(p[key+'Extra']);
+  return edit;
+}
+
 function takes(e, row) {
   const candidates = e.takes.filter((t) => t.current && t.cue === row.id),
     selected = e.draft.selected[row.id];
   if (!candidates.length) return '';
   return `<section class="panel stack"><div class="split"><h2>Audition</h2>${selected ? button('Clear selection', 'unselect', row.id, 'plain tight') : ''}</div>
+ ${new Set(compSources(e,row).map(t=>t.source)).size>=2 ? button('Combine recordings','combineRecordings') : ''}
  ${candidates
    .map(
      (t) => `<article class="stack small">
@@ -173,8 +223,10 @@ function takes(e, row) {
  ${audio('Dry take · ' + t.session, media(t, t.file))}
  <small>${(t.samples / 48000).toFixed(2)} s · ${t.peakDb} dBFS · ${h(t.profile.credit)}</small>
  ${t.clipped ? '<p class="danger">Clipped original. Record a new take before final approval.</p>' : ''}
+ ${t.comp ? '<small>Edited take · samples '+t.comp.start+'–'+(t.comp.end-1)+' · fades '+t.comp.fade+
+    ' · '+link('Pickup original',original(t.comp.sources[1].source),'tight plain',true)+'</small>' : ''}
  ${reviewSummary(e, t)}
- <div class="actions">${e.draft.takeReviews?.[row.id]?.[t.job]?.pickup ? '' : button('Align & select', 'chooseTake', t.job, 'tight')}${button('Review take', 'rateTake', t.job, 'tight')}${link('Original', t.kind === 'recorded' ? original(t.source) : media(t, t.source), 'plain tight', true)}</div></article>`,
+ <div class="actions">${e.draft.takeReviews?.[row.id]?.[t.job]?.pickup || t.comp?.sources.some(s=>e.draft.takeReviews?.[row.id]?.[s.job]?.pickup) ? '' : button('Align & select', 'chooseTake', t.job, 'tight')}${button('Review take', 'rateTake', t.job, 'tight')}${link('Original', t.kind === 'recorded' ? original(t.source) : media(t, t.source), 'plain tight', true)}</div></article>`,
    )
    .join('<hr>')}</section>`;
 }
@@ -509,6 +561,11 @@ export function initVoice(ctx) {
     cast: () => castDialog(state.ep, line(), state.ep.draft.cast[line().speaker]),
     uploadTake: () => $('#takeInput').click(),
     uploadBed: () => $('#effectsInput').click(),
+    combineRecordings: () => {
+      if ($('main [data-edited]')) throw Error('Finish pending settings before combining takes.');
+      $('#actorVideo')?.pause();
+      compDialog(state.ep,line());
+    },
     chooseTake: (id) => align(take(id), line()),
     rateTake: (id) => {
       if (!canLeave()) return;
@@ -578,6 +635,13 @@ export function initVoice(ctx) {
         automatic: p.kind === 'stock' && !!p.automatic,
         permitted: !!p.permitted,
       }),
+    compTake: async (p) => {
+      const row = line();
+      const e = await save('takeRequest',{kind:'recorded',character:row.speaker,cue:row.id,
+        session:p.session,comp:compInput(p)});
+      closeDialog(true);
+      await run('take',e);
+    },
     takeRequest: async (p) => {
       const e = await save('takeRequest', { ...p, authorized: !!p.authorized, all: !!p.all });
       await run('take', e);
