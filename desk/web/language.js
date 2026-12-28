@@ -653,7 +653,7 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     await render();
   };
   const change = (rows, alignment) => rep('cues', { alignment, cues: rows.sort((a, b) => a.in - b.in) });
-  initTiming(handlers, forms, change);
+  initTiming(handlers, forms, change, rep);
   initTracks(handlers, forms, change);
   handlers.persistCue = (_, btn) => {
     const k = keyFor(), keep = !persist(), data = unfinished();

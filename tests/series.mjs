@@ -1,5 +1,7 @@
 /** In-memory series fixture. No server, browser, user project or filesystem output. */
 import assert from 'node:assert/strict';
+import './polygon-input.mjs';
+import './timing-preview.mjs';
 import { libraryChanged, projectCounts, projection, series, remaining } from '../desk/web/series.js';
 import { api, state } from '../desk/web/ui.js';
 
@@ -124,6 +126,7 @@ for (const bad of ['1,2,2', '0', '4-1', '100', '1,', '1-41', '1, 2-3, 03'])
   assert.throws(() => titleList(bad));
 
 import { sessions } from '../desk/web/sessions.js';
+import './session-pickups.mjs';
 import { cropAt } from '../desk/web/detail.js';
 const castFixture = {
   draft: {

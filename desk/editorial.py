@@ -3,6 +3,7 @@
 import json
 import zlib
 
+from . import timeline
 from .core import encode, now, require, text
 
 SCHEMA = """
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS edit_states (
 );
 CREATE INDEX IF NOT EXISTS edit_latest ON edit_states(episode,stack,seq);
 """
-ACTIONS = {"undoEdit", "redoEdit", "savePoint", "restorePoint", "deletePoint"}
+ACTIONS = {"moveTiming", "resolveTiming", "undoEdit", "redoEdit", "savePoint", "restorePoint", "deletePoint"}
 
 
 def describe(a, b):
@@ -125,11 +126,21 @@ def restore(st, ep, target):
         st.invalidate(ep, "mix")
     d["takeRequest"] = None
     d["languageOK"] = bool(d["languageOK"] and ep["signatures"].get("language"))
-    if (
-        not d["languageOK"]
-        or previous["cast"] != d["cast"]
-        or previous["selected"] != d["selected"]
-    ):
+    prior = previous.get("pendingTiming", {}).get("selected", previous["selected"])
+    if d["selected"] != previous["selected"] and d["selected"]:
+        # A timing-only undo must not resurrect a prior release or a replaced performance.
+        matching = (
+            previous["cast"] == d["cast"]
+            and versions.get("render") == current.get("render")
+            and versions.get("conform") == current.get("conform")
+            and timeline.same_recordings(prior, d["selected"])
+        )
+        if matching and not d["languageOK"]:
+            timeline.stage(ep, d["selected"])
+        if not matching or not d["languageOK"]:
+            d["selected"] = {}
+        st.invalidate(ep, "take")
+    elif not d["languageOK"] or previous["cast"] != d["cast"] or previous["selected"] != d["selected"]:
         d["selected"] = {}
         st.invalidate(ep, "take")
     if not ep["signatures"].get("mix"):
@@ -146,6 +157,11 @@ def change(st, ep, action, p):
         ).fetchone(),
         "Wait for the episode jobs to finish first.",
     )
+    if action in ("moveTiming", "resolveTiming"):
+        require(p.get("checked") is True, "Review the proposed timings first.")
+        operation = timeline.apply if action == "moveTiming" else timeline.resolve
+        operation(st, ep, p)
+        return
     if action == "savePoint":
         label = text(p.get("label"), 64)
         require(

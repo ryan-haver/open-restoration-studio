@@ -78,7 +78,8 @@ export function overview(e, v, seek) {
       at(e, r.first),
       at(e, r.end),
     ]),
-    choices = Object.values(e.draft.selected);
+    choices = Object.values(e.draft.selected),
+    held = Object.values(e.draft.pendingTiming?.selected || {});
   const zoom = document.querySelector('[name=trackSpan]');
   zoom.onchange = () => {
     span = Math.min(c.end, +zoom.value);
@@ -110,6 +111,8 @@ export function overview(e, v, seek) {
       ctx.fillRect(x(a), y, Math.max(1, x(b) - x(a) - 1), 12);
     };
     for (const [a, b] of shots) band(a, b, 16, '#658bbe');
+    for (const take of held)
+      if (!choices.length) band(take.start / 48, (take.start + take.samples) / 48, height - 14, '#be9ddd');
     for (const take of choices)
       band(take.start / 48, (take.start + take.samples) / 48, height - 14, '#ff9f83');
     for (const row of rows) {
