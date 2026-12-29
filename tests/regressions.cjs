@@ -442,7 +442,9 @@ async function network(route) {
               await changed;
               const ready = once(film, 'seeked');
               // Leave room for the full 30 probes even on a busy 2x playback clock.
-              film.currentTime = rate === 2 ? 0.12 : 1.12;
+              // The test take starts at 1.01 s. Keep the first probe inside
+              // the take after 250 ms of warmup, including at double speed.
+              film.currentTime = rate === 2 ? 0.82 : 1.12;
               await ready;
               await delay(250);
               const originalStop = sound.stopPreview;
