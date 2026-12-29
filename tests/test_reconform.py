@@ -126,6 +126,11 @@ class CutMap(unittest.TestCase):
             return st.change(ep["id"], ep["rev"], action, kwargs)
 
         a = save(a, "cues", cues=[cue(40, 240), cue(250, 310)])
+        same = save(a, "cues", cues=a["draft"]["cues"])
+        self.assertEqual(a["rev"], same["rev"])
+        self.assertEqual(a["versions"], same["versions"])
+        with self.assertRaises(Problem):
+            save(a, "cues", cues=a["draft"]["cues"], alignment=code())
         request = dict(source=a["id"], mapping=[[0, 5, 10]])
         result = preview(st, b, request)
         request.update(ticket=result["ticket"], checked=True)

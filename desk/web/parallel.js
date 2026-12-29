@@ -21,7 +21,7 @@ export function parseSidecar(raw, c, allowOverlap = false) {
     if (times.length !== 2) throw bad();
     let position = 'bottom';
     if (allowOverlap && vtt) {
-      const lane = times[1].match(/ line:(10|85)%$/);
+      const lane = times[1].match(/ line:(10|80|85)%$/);
       if (lane) {
         position = lane[1] === '10' ? 'top' : 'bottom';
         times[1] = times[1].slice(0, lane.index);

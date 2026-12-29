@@ -122,7 +122,7 @@ export function initEdits({ handlers, forms, wrap, render }, uploading) {
         if (field.checked) selected.set(field.name,{kind,index:+n});
         else selected.delete(field.name);
         summary.hidden = !selected.size;
-        const picked = [...selected.keys()].join(', ');
+        const picked = [...selected.values()].map(({kind,index}) => kind + ' ' + (index + 1)).join(', ');
         summary.innerHTML = '<details><summary>Selected across all filters · '+selected.size+
           '</summary><p>'+h(picked)+'</p></details>' + button('Restore selection','restoreSelection');
       });

@@ -19,6 +19,25 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
     try {
       await p.goto(target);
       await click(view);
+      const episode = async () => (await p.request.get(new URL('/v1/episodes/'+target.split('/').at(-2), target).href)).json();
+      const before = await episode();
+      assert.equal(before.draft.mode,'manual');
+      await p.locator('[data-act=mode]').click();
+      await p.locator('[name=mode][value=assisted]').check();
+      await click('Set mode');
+      await p.locator('summary',{hasText:'Local drafts'}).click();
+      await p.getByText(/Speech recognition unavailable/).waitFor();
+      await p.getByText(/Translation unavailable/).waitFor();
+      assert.equal((await episode()).draft.mode,'assisted');
+      assert.equal(await p.locator('#view [aria-pressed=true]').getAttribute('value'),view.toLowerCase());
+      await audit(p,'AI-assisted manual fallback');
+      await p.locator('[data-act=mode]').click();
+      await p.locator('[name=mode][value=manual]').check();
+      await click('Set mode');
+      const after = await episode();
+      assert.equal(after.draft.mode,'manual');
+      assert.deepEqual(after.jobs,before.jobs);
+      assert.equal(await p.locator('summary',{hasText:'Local drafts'}).count(),0);
       await click('Copy from another cut');
       await p.locator('summary',{hasText:'Match changed'}).click();
       await p.locator('[name=ranges]').fill('0,5,10');
@@ -93,7 +112,16 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       await p.locator('dialog[open]').waitFor({state:'detached'});
       await p.locator('button.cue').click();
       await p.locator('textarea[name=en]').fill('Later wording');
-      await click('Save subtitle');
+      let release;
+      const wait = new Promise(resolve => { release = resolve; });
+      await p.route('**/action', async route => { await wait; await route.continue(); }, {times:1});
+      await p.getByRole('button',{name:'Save subtitle',exact:true}).click();
+      try {
+        await p.locator('form[data-form=line][inert]').waitFor({state:'attached'});
+        await p.keyboard.type('unexpected');
+        assert.equal(await p.locator('textarea[name=en]').inputValue(),'Later wording');
+      } finally { release(); }
+      await idle();
       await p.locator('button.cue',{hasText:'Later wording'}).waitFor();
       await click('History');
       await click('Compare');
@@ -101,6 +129,7 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       await p.getByLabel('Include cue 1').check();
       await p.locator('[name=compareChange]').selectOption('Added');
       assert.equal(await p.locator('#differences article').count(),0);
+      assert.match(await p.locator('#multiRestore').textContent(),/cue 1/);
       await audit(p,'Restore selection');
       p.once('dialog',d=>d.accept());
       await click('Restore selection');

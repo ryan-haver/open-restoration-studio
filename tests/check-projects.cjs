@@ -306,6 +306,12 @@ const run = async () => {
     await show('[name=confirmed]');
     await sizes('probe');
     await p.locator('[name=confirmed]').check();
+    await p.locator('summary',{hasText:'Change program or audio'}).click();
+    await p.locator('[name=audio]').selectOption('1');
+    await click('Build lossless reference');
+    await p.getByText(/Program or soundtrack changed/).first().waitFor();
+    assert.equal(await p.locator('[name=audio]').inputValue(),'1');
+    await p.locator('[name=audio]').selectOption('0');
     await click('Build lossless reference');
     await p.getByRole('link', { name: 'Continue to picture' }).click();
     await click('Edit shots');
@@ -479,6 +485,14 @@ const run = async () => {
     assert.equal((await post(first, a.revision)).status(), 201);
     await approvePicture('Approve sample');
     assert(testedRepair);
+    const size = p.locator('[data-form=recipe] [name=size]');
+    const savedSize = await size.inputValue();
+    const changedSize = savedSize === '1080' ? '720' : '1080';
+    await size.selectOption(changedSize);
+    await click('Render picture');
+    await p.getByText(/Picture settings changed/).first().waitFor();
+    assert.equal(await size.inputValue(),changedSize);
+    await size.selectOption(savedSize);
     await click('Render picture');
     await p.waitForFunction(
       (path) =>

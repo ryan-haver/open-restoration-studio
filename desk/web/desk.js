@@ -279,7 +279,17 @@ function acceptedJob(fresh, before, kind) {
   const previous = new Set(before.jobs.map(job => job.id));
   return fresh.jobs.some(j => j.kind === kind && j.rev === before.rev && !previous.has(j.id));
 }
+function checkSettings(form, keys, message) {
+  const fields = $(`main [data-form=${form}]`)?.elements;
+  if (fields && keys.some(key => fields[key] && fields[key].value !== String(state.ep.draft[key])))
+    throw Error(message);
+}
+function checkRecipe() {
+  checkSettings('recipe', ['size','sampleLength','sampleStart','strength','treatment'],
+    'Picture settings changed. Save and review a new sample or restore the previous settings.');
+}
 async function save(name, p, ep = state.ep) {
+  if (['reviewShot', 'signPicture', 'startFlow', 'resumeFlow'].includes(name)) checkRecipe();
   const command = JSON.stringify([name, p]);
   const pending = retry.get(ep);
   if (pending && pending.name === name) {
@@ -481,7 +491,10 @@ const handlers = {
     closeDialog(true);
     await render();
   },
-  run: (kind) => run(kind),
+  run: (kind) => {
+    if (kind === 'render') checkRecipe();
+    return run(kind);
+  },
   acknowledge: async (id) => {
     if (
       !confirm(
@@ -506,10 +519,13 @@ for (const command of ['cancel', 'retry', 'pause', 'resume'])
     await api('queue', { action: command, id });
     await render();
   };
+function requestId(form) {
+  return form.dataset.requestId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    n => n.toString(16).padStart(2, '0')).join('');
+}
 const forms = {
   template: async (p, form) => {
-    form.dataset.requestId ||= crypto.randomUUID().replaceAll('-','');
-    const project = await api('projects', {...p, titles:!!p.titles,bible:!!p.bible,requestId:form.dataset.requestId});
+    const project = await api('projects', {...p, titles:!!p.titles,bible:!!p.bible,requestId:requestId(form)});
     closeDialog(true);
     await go('#project/'+project.id);
   },
@@ -522,14 +538,12 @@ const forms = {
           episode: 'Enter a first episode title.' }[key]);
       }
     }
-    form.dataset.requestId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),
-      n => n.toString(16).padStart(2, '0')).join('');
-    const project = await api('projects', { ...p, requestId: form.dataset.requestId });
+    const project = await api('projects', { ...p, requestId: requestId(form) });
     closeDialog(true);
     await go(project.episode ? next({ id: project.episode }, 'media') : '#project/' + project.id);
   },
-  episode: async (p) => {
-    const e = await api('projects/' + p.project + '/episodes', p);
+  episode: async (p, form) => {
+    const e = await api('projects/' + p.project + '/episodes', { ...p, requestId: requestId(form) });
     closeDialog(true);
     await go(next(e, 'media'));
   },
@@ -549,8 +563,10 @@ const forms = {
         audio: p.track ? Number(p.track) - 1 : Number(p.audio),
       }),
     ),
-  confirm: async (p) =>
-    run(
+  confirm: async (p) => {
+    checkSettings('selection', ['title','angle','audio'],
+      'Program or soundtrack changed. Analyze the source again before building the reference.');
+    return run(
       'conform',
       await save('confirm', {
         fields: p.fields,
@@ -560,7 +576,8 @@ const forms = {
         subtitleTrack: p.subtitleTrack?.startsWith('s') && p.subtitleTrack !== 'skip' ? Number(p.subtitleTrack.slice(1)) : null,
         tail: !!p.tail,
       }),
-    ),
+    );
+  },
   approve: async (p) => {
     await save('approve', {
       name: p.name,
@@ -620,8 +637,16 @@ document.addEventListener('submit', (e) => {
   if (handler)
     wrap(async () => {
       const p = Object.fromEntries(new FormData(f));
-      await handler(p, f, e.submitter);
-      delete f.dataset.edited;
+      const focused = document.activeElement;
+      f.inert = true;
+      try {
+        await handler(p, f, e.submitter);
+        delete f.dataset.edited;
+      } finally {
+        f.inert = false;
+        if (f.isConnected && f.contains(focused) && document.activeElement === document.body)
+          focused.focus();
+      }
     });
 });
 document.addEventListener('input', (e) => {

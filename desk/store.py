@@ -154,9 +154,10 @@ def amend(d, action, p, results):
         require("conform" in results, "Set the program clock first.")
         measured = results["conform"]["clock"]
         rows = validate_cues(p.get("cues"), measured["end"], measured["lead"])
+        if rows == d["cues"]:
+            return None
         if (
-            rows != d["cues"]
-            and d.get("imported")
+            d.get("imported")
             and d["originDraft"] == d["imported"]
         ):
             d["originDraft"] = "edited-" + d["imported"]
@@ -295,7 +296,19 @@ class Store:
 
     def episode(self, project, p):
         with self.db:
-            return self._insert_episode(project, p)
+            if "requestId" not in p:
+                return self._insert_episode(project, p)
+            key = "episode:" + ident(p["requestId"])
+            basis = fingerprint([project, p])
+            prior = self.sql("SELECT value FROM settings WHERE id=?", key).fetchone()
+            if prior:
+                saved = json.loads(prior[0])
+                require(saved["basis"] == basis, "This episode was added. Reopen the project.")
+                return self.get(saved["episode"])
+            ep = self._insert_episode(project, p)
+            self.sql("INSERT INTO settings VALUES (?,?)", key,
+                     encode(dict(basis=basis, episode=ep["id"])))
+            return ep
 
     def _insert_episode(self, project, p):
         parent = self.data("projects", project)
@@ -635,8 +648,7 @@ class Store:
                     ep.pop("routing", None)
                 if action == "mode" and ep["draft"]["mode"] == "manual":
                     self.invalidate(ep, "transcript")
-                self.invalidate(ep, stage)
-                receipt = {"digest": master_digest(ep)}
+                receipt = {}
                 if action == "cues" and p.get("alignment") is not None:
                     require(
                         "transcript" in results and ep["draft"]["mode"] != "manual"
@@ -644,6 +656,10 @@ class Store:
                         "Preview alignment against the current transcript first.",
                     )
                     receipt["alignmentReference"] = p["alignment"]
+                if stage is None:
+                    return ep
+                self.invalidate(ep, stage)
+                receipt["digest"] = master_digest(ep)
                 self.update(ep, action, receipt)
         return ep
 

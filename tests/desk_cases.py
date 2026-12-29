@@ -33,6 +33,7 @@ def test_source(path):
             "lavfi",
             "-i",
             "sine=frequency=700:sample_rate=48000:duration=3",
+            "-map", "0:v", "-map", "1:a", "-map", "1:a",
             "-c:v",
             "ffv1",
             "-c:a",

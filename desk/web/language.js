@@ -419,8 +419,8 @@ globalThis.window?.addEventListener('storage', event => {
 function readRow(p) {
   return {
     id: p.id,
-    in: Number(p.start),
-    out: Number(p.end),
+    in: p.start === '' ? '' : Number(p.start),
+    out: p.end === '' ? '' : Number(p.end),
     speaker: p.speaker,
     source: p.source,
     meaning: p.meaning,
@@ -658,10 +658,11 @@ async function reviewFile(input) {
 export function initLanguage({ handlers, forms, save, render, run, upload, wrap }) {
   const rep = async (name, p) => {
     remember();
+    const submitted = $('[data-form=line]');
+    const stamp = submitted?.draftStamp;
     await save(name, p);
     if (
-      name === 'cues' &&
-      ownsDraft($('[data-form=line]'), unfinished())
+      name === 'cues' && submitted && submitted.draftStamp === stamp && ownsDraft(submitted, unfinished())
     )
       clearCue();
     lastMark = null;
@@ -726,7 +727,12 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
     editor(row.id, row, 'Combined draft. Check timing, speaker and wording before saving.', saved);
     menu().dataset.dirty = 'yes';
   };
-  const fromLine = () => readRow(Object.fromEntries(new FormData($('[data-form=line]'))));
+  const fromLine = () => {
+    const f = $('[data-form=line]');
+    if (!f.elements.start.checkValidity() || !f.elements.end.checkValidity())
+      throw Error('Enter both valid times before editing cue boundaries.');
+    return readRow(Object.fromEntries(new FormData(f)));
+  };
   const source = () => state.ep.draft.cues;
   menu().addEventListener('discard', () => {
     if (
@@ -903,6 +909,8 @@ export function initLanguage({ handlers, forms, save, render, run, upload, wrap 
       if (!n || n.kind !== r.kind || n.speaker !== r.speaker)
         throw Error('Only merge adjacent lines of the same speaker and type.');
       if ((r.position || 'auto') !== (n.position || 'auto')) throw Error('Match the accessible draft placement before merging.');
+      if (Boolean(r.dub?.trim()) !== Boolean(n.dub?.trim()))
+        throw Error('Only one cue has custom dub wording. Set the dub for both cues or clear both before merging.');
       if (!confirm('Combine both lines for review?')) return;
       const combined = { ...r, out: n.out, uncertain: true };
       // Split cues share a direction. Keep it once on rejoin, while preserving

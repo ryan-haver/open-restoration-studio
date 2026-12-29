@@ -8,6 +8,10 @@ assert.throws(()=>captions([{...sdh[0],en:'One\nTwo'}],'sdh','en',false));
 assert.throws(()=>captions([{...sdh[0],out:100}],'sdh','en',false));
 assert.throws(()=>captions(sdh,'sdh','source',false));
 import { parseSidecar, compareTrack } from '../desk/web/parallel.js';
+const lower = captions([{...sdh[0],position:'bottom'}],'sdh','en',false);
+assert.match(lower,/ line:85%/);
+for (const value of [lower,lower.replace('85%','80%')])
+  assert.equal(parseSidecar(value,{lead:0,end:3000},true)[0].position,'bottom');
 const clock = {lead:400, end:5000};
 const draft = {cues:[]};
 const ep = {draft, results:{conform:{clock}}};

@@ -31,6 +31,18 @@ class Practice(unittest.TestCase):
             self.assertNotIn("release", row["signatures"])
             self.assertNotIn("master", row["versions"])
 
+    def test_episode_retry_survives_restart(self):
+        project = self.st.project(dict(name="Series", mode="manual", language="English"))["id"]
+        request = dict(name="Pilot", requestId=code())
+        first = self.st.episode(project, request)
+        self.st.close()
+        self.st = Store(self.root)
+        self.assertEqual(first["id"], self.st.episode(project, request)["id"])
+        with self.assertRaises(Problem):
+            self.st.episode(project, dict(request, name="Changed"))
+        self.assertNotEqual(first["id"], self.st.episode(project, dict(request, requestId=code()))["id"])
+        self.assertEqual(len(self.st.overview()["episodes"]), 2)
+
     def test_setup_is_atomic_and_repeatable(self):
         data = dict(name="Series", mode="manual", language="Cantonese",
                     episode="   ", requestId=code())

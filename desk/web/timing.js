@@ -105,7 +105,7 @@ export function captions(rows, format, column, signs) {
       b = clock(r.out);
     if (r.out >= 86400000) throw Error('Choose an episode shorter than 24 hours.');
     const label = accessible && r.sdh ? r.sdh + '\n' : '';
-    const placement = accessible ? { top: ' line:10%', bottom: ' line:80%' }[r.position] || '' : '';
+    const placement = accessible ? { top: ' line:10%', bottom: ' line:85%' }[r.position] || '' : '';
     const words = label + text;
     if (
       accessible &&

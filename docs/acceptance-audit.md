@@ -19,6 +19,14 @@ The goal is a repeatable, supervised human test on a pinned build. Make a separa
 | H9 | Unchanged cue saves invalidate approved work. Accessible WebVTT written at 80% fails reimport. Selection summary uses a different numbering base than its checkboxes. | Preserve downstream versions on normalized no-ops. Read both lower placements and emit one. Show one-based selection labels. |
 | H10 | A take with a long count-in can receive an offset that its own archive reader refuses. | Use consistent take and program timing checks for settings, export and restore. Verify long count-ins and genuinely out-of-range data. |
 
+## Additional findings from the specialist reviews
+
+- H11. While microphone access is pending, Cancel must release the UI immediately and close any late stream. Opening and active recording need distinct states. Test delayed permission before the generated recording.
+- H12. A take from another cue can be offered by default. Bind newly uploaded choices to their source cue and require explicit selection otherwise. Verify corrected imports supersede earlier choices.
+- H13. An odd preview width fails H.264 encoding. Round the preview to even dimensions. Reuse the non-secure-context compatible form identifier for templates. Restore blank cue times as incomplete and prevent accidental zero-time edits.
+
+- H14. Audio note jumps need to verify the heard mix and level, even across cuts. Stop the audition on a mismatch. Cancel stale preview listeners before a punch. Interrupted picture playback must end a punch safely and stop comparison audio.
+
 ## Method
 
 1. Inspect tracked production, browser, tests, packaging, setup and operating documents. Trace intake through stored state, worker, preview, approval, package and recovery. Reviewers independently examine picture, editorial and sound workflows. Record additional reproducible issues before fixing them.
