@@ -86,6 +86,11 @@ const run = async () => {
     const policy = ['batch', 'episodes', 'recipe', 'hold', 'automated'].includes(name)
       ? 'automated' : ['start', 'restored-view', 'guide', 'project', 'library', 'backups', 'worker', 'disc-map'].includes(name)
         ? 'workspace' : 'manual';
+    if (['ingest','language','signed-delivery','voice','recipe','hold','automated'].includes(name)) {
+      const id = p.url().split('#episode/')[1].split('/')[0];
+      const record = await (await p.request.get(base+'/v1/episodes/'+id)).json();
+      assert.equal(record.draft.mode,policy,name);
+    }
     actions.push([observed === 'easy' ? 'Easy' : 'Advanced', policy, name, 'passed']);
   };
   let testedRepair = false, testedFinding = false;
@@ -311,7 +316,12 @@ const run = async () => {
     await click('Build lossless reference');
     await p.getByText(/Program or soundtrack changed/).first().waitFor();
     assert.equal(await p.locator('[name=audio]').inputValue(),'1');
-    await p.locator('[name=audio]').selectOption('0');
+    await click('Analyze source');
+    await p.waitForFunction(() =>
+      !document.body.hasAttribute('aria-busy') &&
+      document.querySelector('[name=audio]')?.value === '1' &&
+      document.querySelector('[name=confirmed]')?.checked === false);
+    await p.locator('[name=confirmed]').check();
     await click('Build lossless reference');
     await p.getByRole('link', { name: 'Continue to picture' }).click();
     await click('Edit shots');
@@ -631,6 +641,11 @@ const run = async () => {
     await click('Split cue');
     await p.locator('button.cue').nth(1).waitFor();
     await p.locator('button.cue').first().click();
+    await p.locator('dialog summary', { hasText: 'Source, meaning' }).click();
+    await p.locator('[name=dub]').fill('Custom wording');
+    await click('Merge next');
+    await p.getByText(/Only one cue has custom/).waitFor();
+    await p.locator('[name=dub]').fill('');
     await click('Merge next');
     await p.waitForFunction(
       () =>

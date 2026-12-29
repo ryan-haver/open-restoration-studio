@@ -158,6 +158,7 @@ def exercise(folder, label, cmd, use_out):
             if label.endswith("-projects"):
                 detail.update(
                     restoredConversion=data["restoredConversion"],
+                    fallback=data["fallback"],
                     decodedFrames=data["decoded_frames"],
                     audioSamples=data["audio_samples"],
                 )
@@ -309,6 +310,11 @@ def check_evidence(detail):
                 "placement",
                 "dry",
             }
+            if detail.get("fallback") != [
+                [view, "assisted", "manual fallback without providers", "passed"]
+                for view in ("Easy", "Advanced")
+            ]:
+                raise RuntimeError("Missing assisted fallback in one or both views.")
             if (detail["decodedFrames"] != 75 or detail["audioSamples"] != 144000
                     or detail.get("restoredConversion") is not True):
                 raise RuntimeError("Incomplete independent media decode.")

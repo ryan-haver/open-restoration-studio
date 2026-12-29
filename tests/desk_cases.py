@@ -33,7 +33,8 @@ def test_source(path):
             "lavfi",
             "-i",
             "sine=frequency=700:sample_rate=48000:duration=3",
-            "-map", "0:v", "-map", "1:a", "-map", "1:a",
+            "-f", "lavfi", "-i", "sine=frequency=1050:sample_rate=48000:duration=3",
+            "-map", "0:v", "-map", "1:a", "-map", "2:a",
             "-c:v",
             "ffv1",
             "-c:a",
@@ -199,13 +200,14 @@ def browser(root, channel):
     assert video["nb_read_frames"] == "75" and video["avg_frame_rate"] == "25/1"
     assert english["tags"]["language"] == "eng"
 
-    def pcm(p):
+    def pcm(p, track=0):
         return subprocess.check_output(
-            ["ffmpeg", "-v", "error", "-i", str(p), "-map", "0:a:0", "-f", "s16le", "-"]
+            ["ffmpeg", "-v", "error", "-i", str(p), "-map", f"0:a:{track}", "-f", "s16le", "-"]
         )
 
     preserved = pcm(f)
-    assert preserved == pcm(root / "example.mkv") and len(preserved) == 288000
+    assert preserved != pcm(root / "example.mkv")
+    assert preserved == pcm(root / "example.mkv", 1) and len(preserved) == 288000
     # Reopen the independently restored archive after the browser and writer stop.
     from zipfile import ZipFile
     from desk.backup import restore
@@ -247,10 +249,10 @@ if __name__ == "__main__":
     folder = a.out.resolve()
     folder.mkdir(parents=True, exist_ok=False)
     if a.paired and not a.practice:
-        subprocess.run(
+        fallback = json.loads(subprocess.check_output(
             [sys.executable, "-B", APP / "tests/map_browser.py", "--browser", a.browser],
-            cwd=APP, timeout=200, check=True,
-        )
+            cwd=APP, timeout=200,
+        ))
     run = practice if a.practice else browser
     if a.paired:
         os.environ["STUDIO_CASE_VIEW"] = "Advanced"
@@ -267,4 +269,6 @@ if __name__ == "__main__":
             if result.get(field) != other.get(field):
                 raise RuntimeError(f"Easy and Advanced differ on {field}.")
         result["actions"].extend(other["actions"])
+        if not a.practice:
+            result["fallback"] = fallback
         path.write_text(json.dumps(result, indent=2), "utf8")

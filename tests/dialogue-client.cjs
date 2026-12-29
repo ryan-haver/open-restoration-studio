@@ -49,6 +49,16 @@ module.exports = async ({ p, base, root, events, sizes, click, show }) => {
   await p.waitForFunction(() => window.lateStream.getTracks().every(t => t.readyState === 'ended'));
   assert(await p.locator('#startMic').isVisible());
   assert.equal(await p.locator('#recovery article').count(),0);
+  await p.locator('[name=punchOut]').check();
+  await p.locator('#actorVideo').evaluate(video=>{video.play = () => new Promise(()=>{});});
+  await click('Record line');
+  await show('#recovery [data-act=recoverFile]');
+  assert.match(await p.locator('#recovery').innerText(),/-interrupted/);
+  assert.equal(await p.locator('[data-form=takeRequest]').count(),0);
+  await click('Discard copy');
+  await p.locator('#recovery').waitFor({state:'hidden'});
+  await p.locator('#actorVideo').evaluate(video=>{delete video.play;});
+  await p.locator('[name=punchOut]').uncheck();
   const upload = '**/upload?role=take**';
   let aborted = 0;
   await p.route(

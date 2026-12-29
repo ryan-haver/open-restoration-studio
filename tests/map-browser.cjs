@@ -135,7 +135,22 @@ assert.match(target, /^http:\/\/127\.0\.0\.1:\d+\/#episode\/[a-f0-9]{32}\/englis
       await click('Restore selection');
       await p.locator('button.cue',{hasText:'First'}).waitFor();
       assert.deepEqual(errors,[]);
-      console.log(channel,view,'OK');
+      await p.locator('[data-act=mode]').click();
+      await p.locator('[name=mode][value=assisted]').check();
+      await click('Set mode');
+      const assisted = await episode();
+      assert.equal(assisted.draft.mode,'assisted');
+      await p.locator('button.cue').click();
+      await p.locator('textarea[name=en]').fill('Typed with providers unavailable');
+      await click('Save subtitle');
+      await p.reload();
+      await p.locator('button.cue',{hasText:'Typed with providers unavailable'}).waitFor();
+      const saved = await episode();
+      assert.deepEqual(saved.jobs,assisted.jobs);
+      assert.equal(saved.draft.mode,'assisted');
+      assert.equal(await p.locator('#view [aria-pressed=true]').getAttribute('value'),view.toLowerCase());
+      assert.deepEqual(errors,[]);
+      console.log(JSON.stringify([view,'assisted','manual fallback without providers','passed']));
     } catch(e) {
       console.log((await p.locator('body').innerText()).slice(-800),errors,e.stack);
       throw e;

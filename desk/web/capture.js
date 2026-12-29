@@ -236,7 +236,18 @@ async function start(id, cancelPreview) {
       m.interrupted = true;
       finish().catch(showError);
     };
+    let lastProgress = performance.now(), position = bounds.start / 1000;
     m.timer = setInterval(() => {
+      if (active !== m) return;
+      if (bounds.punch) {
+        if (m.v && !m.v.seeking && m.v.currentTime > position) {
+          position = m.v.currentTime;
+          lastProgress = performance.now();
+        } else if (performance.now() - lastProgress >= 3000) {
+          interrupted();
+          return;
+        }
+      }
       if ($('#voiceDuration'))
         $('#voiceDuration').textContent = 'Recording · ' + (m.count / 48000).toFixed(1) + ' s';
       const db = Math.max(-60, 20 * Math.log10(m.peak));
@@ -252,9 +263,9 @@ async function start(id, cancelPreview) {
           return;
         }
       }
-      if (m.count >= 119 * 48000) finish().catch(showError);
+      if (m.count >= 119 * 48000) bounds.punch ? interrupted() : finish().catch(showError);
     }, 120);
-    m.limit = setTimeout(() => finish().catch(showError), 120000);
+    m.limit = setTimeout(() => bounds.punch ? interrupted() : finish().catch(showError), 120000);
     if (m.v) {
       m.v.muted = true;
       m.v.currentTime = bounds.start / 1000;

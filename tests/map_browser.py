@@ -1,6 +1,7 @@
 """Run replacement cut review against a disposable metadata-only fixture."""
 
 import argparse
+import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -29,11 +30,15 @@ def check(folder, view, channel):
         st.close()
     with server(folder) as origin:
         url = origin + "/#episode/" + new["id"] + "/english"
-        subprocess.run(
+        process = subprocess.run(
             ["node", Path(__file__).with_name("map-browser.cjs"), url, view, channel],
             check=True,
-            timeout=90,
+            timeout=90, text=True, stdout=subprocess.PIPE,
         )
+        row = json.loads(process.stdout)
+        if row != [view, "assisted", "manual fallback without providers", "passed"]:
+            raise RuntimeError("Missing assisted fallback receipt.")
+        return row
 
 
 if __name__ == "__main__":
@@ -42,6 +47,8 @@ if __name__ == "__main__":
         "--browser", choices=["chrome", "msedge", "chromium"], default="chrome"
     )
     args = parser.parse_args()
+    results = []
     for mode in ("Easy", "Advanced"):
         with tempfile.TemporaryDirectory() as temp:
-            check(Path(temp), mode, args.browser)
+            results.append(check(Path(temp), mode, args.browser))
+    print(json.dumps(results))
