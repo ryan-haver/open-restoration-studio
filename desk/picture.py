@@ -668,9 +668,10 @@ def render(spec, out, report):
     compare_clock(expected, measured)
     if not archive:
         observed = {(w["kind"], w["frame"]) for w in warnings}
-        for flag in seam_alerts(ref, c, dest, measured, a, source_size, parts):
-            if (flag["kind"], flag["frame"]) not in observed:
-                warnings.append(flag)
+        warnings.extend(
+            flag for flag in seam_alerts(ref, c, dest, measured, a, source_size, parts)
+            if (flag["kind"], flag["frame"]) not in observed
+        )
     sound = audio_digest(dest)
     require(
         sound == (audio_digest(excerpt) if sample else origin["sound"]),

@@ -1,6 +1,6 @@
 // Portable and workspace saves share this format. A UTF-8 timing sheet and the original, unmodified files.
 // The first 8 bytes are ASCII "RSV2" followed by uint32le header length.
-import { records, audioDuration } from './audio-tools.js';
+import { records, audioDuration, validOffset } from './audio-tools.js';
 import {
   E,
   btn,
@@ -172,8 +172,7 @@ async function restoreTracks(sound, ctx, { sheet, tracks }, migrate) {
         Number.isFinite(t.gain) &&
         t.gain >= 0 &&
         t.gain <= 1 &&
-        Number.isInteger(t.offset) &&
-        Math.abs(t.offset) <= ref.durationMs &&
+        validOffset(t.kind, t.offset, ref.durationMs) &&
         Number.isSafeInteger(t.created) &&
         typeof t.enabled === 'boolean',
       'Invalid timing sheet entry.',
@@ -186,7 +185,8 @@ async function restoreTracks(sound, ctx, { sheet, tracks }, migrate) {
           'The line or speaker changed. Recheck this cue in the original edition.',
         );
       check(
-        cue && cue.in === t.at && cue.out === t.out,
+        cue && cue.in === t.at && cue.out === t.out &&
+          t.at + t.offset < ref.durationMs && t.at + t.offset + duration > 0,
         'Cue changed or missing. Review ' + t.cue + ' before restoring.',
       );
     } else check(!t.cue && t.at === 0 && t.out === 0 && !t.enabled, 'Invalid mix timing.');

@@ -149,6 +149,27 @@ export function voiceEdges(buffer) {
   return a < 0 || b < a ? null : { first: a * 10, last: (b + 1) * 10 };
 }
 
+export function validOffset(kind, offset, ms) {
+  return Number.isInteger(offset) && offset <= ms &&
+    offset >= (kind === 'take' ? -Math.max(ms, 60000) : -ms);
+}
+
+// Inspect only the discarded samples. An onset estimate can miss the end
+// of a quiet phrase, and continuous speech can have no estimated edges.
+export function checkCut(buffer, take, length) {
+  const start = Math.round((take.at + take.offset) * buffer.sampleRate / 1000);
+  const end = start + buffer.length;
+  const label = 'Cue ' + take.cue + ' · ';
+  if (start >= length || end <= 0) throw Error(label + 'Take outside this program. Adjust its offset.');
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const pcm = buffer.getChannelData(ch);
+    for (const clipped of [pcm.subarray(0, Math.max(0, -start)), pcm.subarray(length - start)]) {
+      if (clipped.some(value => Math.abs(value) >= 0.002))
+        throw Error(label + 'Audio extends beyond the program. Adjust timing or trim the original before exporting.');
+    }
+  }
+}
+
 export async function voiceStem(tracks, ms) {
   const rate = 48000,
     n = Math.ceil((ms * rate) / 1000);
@@ -157,8 +178,7 @@ export async function voiceStem(tracks, ms) {
   for (const t of tracks) {
     const decoded = await ctx.decodeAudioData(await t.blob.arrayBuffer());
     const start = t.at + t.offset;
-    if (start >= ms || start + decoded.duration * 1000 <= 0)
-      throw Error('Take outside this program. Adjust its offset.');
+    checkCut(decoded, t, n);
     const source = ctx.createBufferSource(),
       gain = ctx.createGain();
     source.buffer = decoded;

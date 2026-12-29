@@ -371,7 +371,7 @@ def board(root, inbox, hosts, stop=None, config=None):
                 return web.json_response(result, status=201 if result.get("complete") else 200)
             store.get(key, rev)
             item = await stream(req, store, key, rev, role)
-        return web.json_response({"rev": item["rev"]}, status=201)
+        return web.json_response(item, status=201)
 
     @routes.get("/v1/episodes/{key}/captions/{track}/{rev:[0-9]+}")
     async def read_captions(req):

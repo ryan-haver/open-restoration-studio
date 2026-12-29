@@ -47,6 +47,7 @@ let path = '',
 const busy = (b) => {
   state.busy = b;
   document.body.toggleAttribute('aria-busy', b);
+  for (const form of el('main [data-form=selection], main [data-form=recipe]')) form.inert = b;
 };
 function headers() {
   const b = state.desk;
@@ -331,7 +332,8 @@ async function run(kind, e = state.ep) {
   }
   if (serial === token) await render();
 }
-async function upload(fileData, role = 'source') {
+async function upload(fileData, role = 'source', cue = null) {
+  let receipt;
   if (!fileData) return;
   const e = state.ep;
   const status = $('#transfer');
@@ -367,7 +369,10 @@ async function upload(fileData, role = 'source') {
         reject(Error(req.response?.error || 'The upload could not be saved.'));
       } else if (!Number.isInteger(req.response?.rev) || req.response.rev <= e.rev) {
         reject(Error('Upload confirmation was incomplete. Check episode media before retrying.'));
-      } else resolve();
+      } else {
+        receipt = req.response;
+        resolve();
+      }
     };
     req.onabort = () => reject(Error('Transfer stopped. Choose the original to retry.'));
     req.onerror = () => reject(Error('Transfer failed. Check the local workspace.'));
@@ -378,6 +383,11 @@ async function upload(fileData, role = 'source') {
   });
   window.dispatchEvent(new Event('studio-change'));
   await render();
+  if (role === 'take' && cue && state.ep?.id === e.id && receipt?.asset) {
+    const form = $('[data-form=takeRequest]');
+    if (form?.elements.cue.value === cue && form.elements.asset)
+      form.elements.asset.value = receipt.asset;
+  }
 }
 function history() {
   const e = state.ep;

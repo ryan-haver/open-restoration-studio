@@ -257,6 +257,21 @@ async function restoreNotes(page, file, allow = false) {
         return Array.from(new Uint8Array(await wav(samples, 48000).arrayBuffer()));
       }),
     );
+    const edgeChecks = await source.evaluate(async () => {
+      const {wav, voiceStem, validOffset} = await import('./audio-tools.js');
+      const trial = async (at,offset,leading,tail) => {
+        const pcm = new Float32Array(leading + 48000 + tail);
+        pcm.fill(0.1,leading,leading + 48000);
+        try {
+          return (await voiceStem([{at,offset,blob:wav(pcm,48000),gain:1,cue:'Edge'}],4000)).size;
+        } catch (e) { return e.message; }
+      };
+      return [await trial(3500,0,0,0),await trial(0,-200,0,0),
+        await trial(3000,0,0,4800),await trial(0,-5000,240000,0),
+        validOffset('take',-5000,4000),validOffset('mix',-5000,4000)];
+    });
+    for (const msg of edgeChecks.slice(0,2)) assert.match(msg,/Cue Edge .*extends beyond/);
+    assert.deepEqual(edgeChecks.slice(2),[384044,384044,true,false]);
     const toneFile = { name: 'sample.wav', mimeType: 'audio/wav', buffer: tone };
     await button(source, 'Import dub mix').click();
     await source.locator('#content input[type=file]').setInputFiles(toneFile);
@@ -295,6 +310,50 @@ async function restoreNotes(page, file, allow = false) {
     await recovered.locator('#modal').waitFor({state:'hidden'});
     assert.deepEqual(await status(recovered), before);
     report.serverRestore = true;
+    const longTake = await recovered.evaluate(async () => {
+      const { makeArchive } = await import('./voice-archive.js');
+      const { records, wav } = await import('./audio-tools.js');
+      const { revision } = await (await fetch('/api/catalog')).json();
+      const [old] = await records(revision+'/E001', 'list');
+      const samples = new Float32Array(264000);
+      samples.fill(0.1,240000);
+      const bundle = await makeArchive(old.context, [{
+        ...old, id:crypto.randomUUID(), duration:5500, enabled:false, name:'Count in',
+        offset:-5000, edges:{first:5000,last:5500}, blob:wav(samples,48000),
+      }]);
+      const reader = new FileReader();
+      return new Promise((resolve,reject) => {
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(bundle);
+      });
+    });
+    await restoreAudio(recovered,[{name:'count.rsv',mimeType:'application/octet-stream',
+      buffer:Buffer.from(longTake,'base64')}]);
+    const added = (await status(recovered)).tracks.find(row=>row.name==='Count in');
+    assert.equal(added.offset,-5000);
+    await button(recovered,'Studio audio').click();
+    await button(recovered,'Save to Studio').click();
+    await recovered.getByText(/Saved and verified in Studio/).waitFor();
+    await recovered.locator('#close').click();
+    const mixIdentity = await recovered.evaluate(async () => {
+      const {Sound} = await import('./sound.js');
+      const track = {id:'example',kind:'mix',offset:10,gain:1};
+      const sound = Object.assign(Object.create(Sound.prototype),
+        {mode:track.id,tracks:[track],activate(mode){this.mode=mode;}});
+      const original = sound.mixId;
+      sound.mode='original';
+      const ok = await sound.recallMix(original);
+      track.offset=20;
+      const delay = await sound.recallMix(original);
+      track.offset=10;
+      track.gain=.5;
+      const gain = await sound.recallMix(original);
+      sound.tracks=[];
+      sound.mode='original';
+      return [ok,delay,gain,await sound.recallMix(original)];
+    });
+    assert.deepEqual(mixIdentity,[true,false,false,false]);
     await recovered.context().close();
     await exportPanel(source);
     const archive = await download(source, () => button(source, 'Back up takes and timing').click());

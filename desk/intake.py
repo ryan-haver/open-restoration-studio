@@ -140,7 +140,7 @@ async def stream(request, store, episode, rev, role):
         store.get(episode, rev)
         temp.rename(dest)
         try:
-            return store.asset(
+            saved = store.asset(
                 episode,
                 rev,
                 dict(
@@ -153,6 +153,7 @@ async def stream(request, store, episode, rev, role):
                     file=dest.name,
                 ),
             )
+            return {"rev": saved["rev"], "asset": key}
         except Exception:
             dest.unlink(missing_ok=True)
             raise

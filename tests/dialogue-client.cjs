@@ -31,6 +31,24 @@ module.exports = async ({ p, base, root, events, sizes, click, show }) => {
   await click('Stop rehearsal');
   assert(await p.locator('#streamer').isHidden());
   await p.locator('#allowMic').check();
+  await p.evaluate(() => {
+    const devices = navigator.mediaDevices;
+    const request = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = opts => new Promise(resolve => {
+      window.delayedMic = async () => {
+        devices.getUserMedia = request;
+        window.lateStream = await request(opts);
+        resolve(window.lateStream);
+      };
+    });
+  });
+  await click('Record line');
+  await p.waitForFunction(() => !!window.delayedMic);
+  await click('Cancel microphone');
+  await p.evaluate(() => window.delayedMic());
+  await p.waitForFunction(() => window.lateStream.getTracks().every(t => t.readyState === 'ended'));
+  assert(await p.locator('#startMic').isVisible());
+  assert.equal(await p.locator('#recovery article').count(),0);
   const upload = '**/upload?role=take**';
   let aborted = 0;
   await p.route(
@@ -123,7 +141,8 @@ module.exports = async ({ p, base, root, events, sizes, click, show }) => {
     await p.locator('#takeInput').setInputFiles({name:label+'.wav',mimeType:'audio/wav',buffer:alternate});
     const option = f('takeRequest').locator('option',{hasText:label+'.wav'});
     await option.waitFor({state:'attached'});
-    await f('takeRequest').locator('[name=asset]').selectOption(await option.getAttribute('value'));
+    await p.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+    assert.equal(await f('takeRequest').locator('[name=asset]').inputValue(), await option.getAttribute('value'));
     await f('takeRequest').locator('[name=session]').fill('Fixture '+label);
     await click('Prepare recorded take');
     await p.getByText('Fixture '+label,{exact:true}).first().waitFor();

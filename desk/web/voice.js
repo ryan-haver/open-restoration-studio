@@ -115,8 +115,8 @@ function recording(e, row, member) {
              : select(
                  'Original take',
                  'asset',
-                 options(files),
-                 files.find((a) => a.name.startsWith('Take-' + row.id.slice(0, 6) + '-'))?.id || files[0].id,
+                 { '': 'Choose a recording for this line', ...options(files) },
+                 '',
                )) +
            input(
              'Session or take label',
@@ -303,8 +303,14 @@ async function hear() {
     ctx = new AudioContext();
   let track,
     stopped = false;
+  const events = new AbortController();
+  const interrupted = () => {
+    playbackCleanup();
+    toast('Picture playback interrupted. Audition again to check timing.');
+  };
   playbackCleanup = () => {
     if (stopped) return;
+    events.abort();
     stopped = true;
     video.pause();
     track?.stop();
@@ -328,6 +334,8 @@ async function hear() {
     track.connect(gain).connect(ctx.destination);
     const wait = m.start / 1000 - video.currentTime,
       skip = Math.max(0, -wait);
+    for (const event of ['waiting','seeking','pause','ended','error'])
+      video.addEventListener(event, interrupted, {signal: events.signal});
     track.onended = playbackCleanup;
     track.start(
       ctx.currentTime + Math.max(0, wait),
@@ -503,7 +511,8 @@ export function refreshVoice() {
 }
 export function initVoice(ctx) {
   const { handlers, forms, wrap, render, run, save, upload } = ctx;
-  initCapture(ctx);
+  let cancelPreview = () => {};
+  initCapture(ctx, () => cancelPreview());
   async function done(name, p) {
     await save(name, p);
     closeDialog(true);
@@ -604,10 +613,11 @@ export function initVoice(ctx) {
     },
     hearLine: hear,
     stopAudition: () => playbackCleanup(),
-    rehearse: () => rehearse(line()),
+    rehearse: () => { cancelPreview(); return rehearse(line()); },
     stopRehearsal,
     actorScreen: () => document.fullscreenElement ? document.exitFullscreen() : $('#actorScreen').requestFullscreen(),
     playLine: async () => {
+      cancelPreview();
       stopRehearsal();
       const v = $('#actorVideo'),
         r = line();
@@ -620,8 +630,14 @@ export function initVoice(ctx) {
           v.removeEventListener('timeupdate', stop);
         }
       };
+      cancelPreview = () => {
+        v.removeEventListener('timeupdate', stop);
+        v.removeEventListener('pause', cancelPreview);
+        cancelPreview = () => {};
+        v.pause();
+      };
       v.addEventListener('timeupdate', stop);
-      v.addEventListener('pause', () => v.removeEventListener('timeupdate', stop), { once: true });
+      v.addEventListener('pause', cancelPreview, { once: true });
     },
     unselect: (cue) => done('selectTake', { cue, clear: true }),
     clearBed: () => done('bed', {}),
@@ -645,6 +661,7 @@ export function initVoice(ctx) {
       await run('take',e);
     },
     takeRequest: async (p) => {
+      if (p.kind === 'recorded' && !p.asset) throw Error('Choose a recording for this line.');
       const e = await save('takeRequest', { ...p, authorized: !!p.authorized, all: !!p.all });
       await run('take', e);
     },
@@ -695,7 +712,7 @@ export function initVoice(ctx) {
   document.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.id === 'takeInput' || t.id === 'effectsInput')
-      wrap(() => upload(t.files[0], t.id === 'takeInput' ? 'take' : 'effects'));
+      wrap(() => t.id === 'takeInput' ? upload(t.files[0], 'take', line().id) : upload(t.files[0], 'effects'));
     if (t.name === 'linePicker') {
       if (capturing() || state.busy || !canLeave()) {
         t.value = focus;

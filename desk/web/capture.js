@@ -87,7 +87,7 @@ async function clear(r) {
 async function file(r) {
   if (slot() !== r.owner || state.panel !== 'voice')
     throw Error('Return to the recording episode and retry the saved take.');
-  await uploadTake(new File([r.wav], r.name, { type: r.wav.type }), 'take');
+  await uploadTake(new File([r.wav], r.name, { type: r.wav.type }), 'take', r.cue);
   try {
     await clear(r);
   } catch {
@@ -147,10 +147,16 @@ function disable(yes) {
   if ($('#inputMeter')) $('#inputMeter').value = -60;
   if ($('#inputPeak')) $('#inputPeak').textContent = '';
   if ($('#startMic')) $('#startMic').hidden = yes;
-  if ($('#stopMic')) $('#stopMic').hidden = !yes;
+  if ($('#stopMic')) {
+    $('#stopMic').hidden = !yes;
+    $('#stopMic').textContent = yes ? 'Cancel microphone' : 'Stop & save';
+  }
+  for (const input of document.querySelectorAll('[name=preRoll],[name=postRoll],[name=punchOut],#allowMic,#takeInput'))
+    input.disabled = yes;
   if ($('#voiceDuration')) $('#voiceDuration').textContent = yes ? 'Opening microphone…' : '';
 }
 function release(m) {
+  m.events.abort();
   clearTimeout(m.limit);
   if ($('#streamer')) $('#streamer').hidden = true;
   clearInterval(m.timer);
@@ -168,7 +174,7 @@ function release(m) {
   active = null;
   disable(false);
 }
-async function start(id) {
+async function start(id, cancelPreview) {
   if (active || busy || running()) throw Error('Wait for the current task to finish before recording.');
   if (!$('#allowMic')?.checked) throw Error('Confirm permission to record this performer.');
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode || !isSecureContext)
@@ -176,24 +182,32 @@ async function start(id) {
   const row = state.ep.draft.cues.find((x) => x.id === id);
   if (!row || state.ep.draft.cast[row.speaker]?.kind !== 'actor')
     throw Error('Choose an approved actor for this line.');
+  cancelPreview();
   stopRehearsal();
   const bounds = roll(row);
-  const m = { owner: slot(), v: $('#actorVideo'), buffers: [], count: 0, row, peak: 0, clipped: false };
+  const m = { opening:true, events:new AbortController(), owner: slot(), v: $('#actorVideo'), buffers: [], count: 0, row, peak: 0, clipped: false };
   active = m;
   disable(true);
   try {
     m.muted = m.v?.muted;
     m.ctx = new AudioContext({ sampleRate: 48000 });
     await m.ctx.resume();
-    m.stream = await navigator.mediaDevices.getUserMedia({
+    if (active !== m) return;
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         ...(chosen ? { deviceId: { exact: chosen } } : {}),
         channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false,
       },
     });
+    if (active !== m) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    m.stream = stream;
     if (!m.ctx.audioWorklet || m.ctx.sampleRate !== 48000 || m.owner !== slot() || !$('#stopMic'))
       throw Error('Open the original episode in a 48 kHz capable browser.');
     await m.ctx.audioWorklet.addModule('/ui/recorder.js');
+    if (active !== m) return;
     m.node = new AudioWorkletNode(m.ctx, 'take-recorder', { channelCount: 1, channelCountMode: 'explicit' });
     m.src = m.ctx.createMediaStreamSource(m.stream);
     m.node.port.onmessage = ({ data }) => {
@@ -214,6 +228,13 @@ async function start(id) {
         m.interrupted = true;
         finish().catch(showError);
       }
+    };
+    m.opening = false;
+    $('#stopMic').textContent = 'Stop & save';
+    const interrupted = () => {
+      if (active !== m || !bounds.punch) return;
+      m.interrupted = true;
+      finish().catch(showError);
     };
     m.timer = setInterval(() => {
       if ($('#voiceDuration'))
@@ -237,11 +258,21 @@ async function start(id) {
     if (m.v) {
       m.v.muted = true;
       m.v.currentTime = bounds.start / 1000;
-      m.v.play().catch(() => {
+      m.v.play().then(() => {
+        if (active !== m || !bounds.punch) return;
+        for (const event of ['pause','waiting','seeking','error'])
+          m.v.addEventListener(event, () => {
+            if (active !== m) return;
+            if (m.v.ended || m.v.currentTime * 1000 >= bounds.end) finish().catch(showError);
+            else interrupted();
+          }, {signal:m.events.signal});
+      }).catch(() => {
+        if (bounds.punch) return interrupted();
         if (active === m) toast('Picture unavailable. Stop and check the recording before continuing.');
       });
     }
   } catch (err) {
+    if (active !== m) return;
     release(m);
     throw Error(
       err.name === 'NotAllowedError'
@@ -253,6 +284,11 @@ async function start(id) {
 async function finish() {
   const m = active;
   if (!m || busy) return;
+  if (m.opening) {
+    release(m);
+    toast('Microphone request cancelled. No recording started.');
+    return;
+  }
   busy = true;
   try {
     release(m);
@@ -277,7 +313,7 @@ async function finish() {
     }
     renderRecovery();
     if (m.interrupted) {
-      toast('Microphone disconnected. Check the partial WAV in Recordings to recover.');
+      toast('Recording interrupted. Check the partial WAV in Recordings to recover.');
       return;
     }
     await file(r);
@@ -285,14 +321,15 @@ async function finish() {
     busy = false;
   }
 }
-export function initCapture({ handlers, upload }) {
+export function initCapture({ handlers, upload }, cancelPreview) {
   uploadTake = upload;
   document.addEventListener('change', (event) => {
     if (event.target.name === 'microphone' && !active) chosen = event.target.value;
   });
   Object.assign(handlers, {
     findInputs,
-    recordLine: start,
+    // Do not hold the general command lock during the browser permission prompt.
+    recordLine: id => { start(id, cancelPreview).catch(showError); },
     stopLine: finish,
     recoverFile: (id) => {
       const r = item(id),

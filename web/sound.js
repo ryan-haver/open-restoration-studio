@@ -19,7 +19,7 @@ import {
   clamp,
   option,
 } from './ui.js';
-import { records, voiceEdges, recordPCM, voiceStem, audioDuration } from './audio-tools.js';
+import { records, voiceEdges, recordPCM, voiceStem, audioDuration, validOffset } from './audio-tools.js';
 
 import { audioName, reference, restoreDialog, exportAudio, studioAudio } from './voice-archive.js';
 
@@ -65,7 +65,21 @@ export class Sound {
     return this.mode === 'studio';
   }
   get mixId() {
-    return this.stem ? this.selectionId : this.mode;
+    if (this.stem) return this.selectionId;
+    return this.active ? [this.mode,this.active.offset,this.active.gain].join(':') : 'original';
+  }
+  async recallMix(identity) {
+    if (!identity) return false;
+    if (this.mixId === identity) return true;
+    const id = identity.split(':')[0];
+    let mode;
+    if (identity === 'original') mode = 'original';
+    else if (identity.startsWith('studio-') && this.takes.length) mode = 'studio';
+    else if (this.tracks.some(t => t.kind === 'mix' && t.id === id &&
+             [id,t.offset,t.gain].join(':') === identity)) mode = id;
+    else return false;
+    await this.activate(mode);
+    return this.mixId === identity;
   }
   mixName() {
     return this.stem ? 'Voice takes' : this.active?.name || this.item.audio;
@@ -254,6 +268,7 @@ export class Sound {
     const seq = ++this.preview;
     this.stopPreview();
     this.mode = mode;
+    this.selectionId = null;
     if (!this.active && !this.stem) this.mode = 'original';
     this.p.film.muted = this.mode !== 'original';
     this.useAudio(this.active);
@@ -575,15 +590,15 @@ export class Sound {
     active.checked = t.enabled;
     const update = () => {
       const d = offset.valueAsNumber;
-      if (!Number.isInteger(d) || Math.abs(d) > this.item.duration) {
+      if (!validOffset(t.kind, d, this.item.duration)) {
         status.textContent =
-          'Enter a whole millisecond offset within the program. If blank, ±40 ms starts from the saved delay.';
+          'Enter a whole millisecond offset. Takes allow up to 60 seconds of preroll on short cuts. If blank, ±40 ms starts from the saved delay.';
         return false;
       }
       const start = t.at + d,
         end = start + (t.edges?.last || t.duration);
       const warnings = [];
-      if (start >= this.item.duration || end <= 0) {
+      if (start + (t.edges?.first || 0) >= this.item.duration || end <= 0) {
         status.textContent = 'This audio is outside the cut.';
         return false;
       }

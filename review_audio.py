@@ -108,7 +108,9 @@ def validate(con, scope, size, hashes, project):
             and type(track["gain"]) in (int, float)
             and 0 <= track["gain"] <= 1
             and type(track["offset"]) is int
-            and abs(track["offset"]) <= item["duration"]
+            and track["offset"] <= item["duration"]
+            and track["offset"] >= (-max(60000, item["duration"])
+                                    if track["kind"] == "take" else -item["duration"])
             and type(track["created"]) is int
             and type(track["enabled"]) is bool
         )

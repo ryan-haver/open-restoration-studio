@@ -17,6 +17,13 @@ export function compareDraft(base, current, local) {
     if (choice === 'draft') merged[key] = mine;
     differences.push({ key, label, prior, now, mine, choice });
   }
+  // Two individually usable edits may overlap when combined. Let the editor
+  // choose either stored boundary instead of trapping an invalid auto-merge.
+  if (!Number.isInteger(merged.in) || !Number.isInteger(merged.out) ||
+      merged.in >= merged.out || differences.some(d => ['in','out'].includes(d.key) && !d.choice)) {
+    for (const field of differences)
+      if (field.key === 'in' || field.key === 'out') field.choice = null;
+  }
   return { merged, differences };
 }
 

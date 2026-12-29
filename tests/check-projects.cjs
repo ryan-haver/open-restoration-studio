@@ -485,6 +485,8 @@ const run = async () => {
     assert.equal((await post(first, a.revision)).status(), 201);
     await approvePicture('Approve sample');
     assert(testedRepair);
+    await show('[data-act=run][data-id=render]');
+    await p.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
     const size = p.locator('[data-form=recipe] [name=size]');
     const savedSize = await size.inputValue();
     const changedSize = savedSize === '1080' ? '720' : '1080';

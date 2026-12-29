@@ -674,11 +674,17 @@ export class Review {
       const jump = btn(
         title,
         async () => {
+          this.p.pause();
           if (n.key === this.i.key) {
             if (this.p.b !== n.variant) this.p.variant(n.variant);
             this.p.seek(n.frame);
           } else await this.app.choose(n.key, n.frame, n.variant);
+          if (n.key !== this.i.key) return;
           this.setPanel('notes');
+          if (n.kind === 'audio' && !await this.app.audio.recallMix(n.mixId)) {
+            this.p.pause();
+            toast('The recorded mix is missing or has changed. Check Audio before playing this note.');
+          }
         },
         'jump',
         'play',
