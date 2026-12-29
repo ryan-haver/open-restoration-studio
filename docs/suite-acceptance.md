@@ -1,6 +1,6 @@
 # Professional suite acceptance and validation
 
-[Delivery plan and feature tests](professional-suite.md) · [Current qualification](qualification.md) · [Contributor setup](../CONTRIBUTING.md)
+[Facilitator guide and scorecard](human-testing.md) · [Delivery plan and feature tests](professional-suite.md) · [Current qualification](qualification.md) · [Contributor setup](../CONTRIBUTING.md)
 
 The release checks now run Practice and Projects in isolated Easy and Advanced workspaces. They compare completed journeys, screen coverage and deterministic media observations. Review checks both directions of a view change while looping. The full matrix below remains the acceptance target. The existing release checks remain required. Use one register per candidate revision. Split multi-part requirements into separately testable actions, for example D2 export, import and independent readback for each supported format. Passing a single example does not close an entire area.
 

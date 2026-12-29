@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parent), *sys.path]):
     import human_preflight as testkit
+    import human_media
 
 
 class Preflight(unittest.TestCase):
@@ -17,6 +18,18 @@ class Preflight(unittest.TestCase):
             for key in testkit.schedule()
         ]
 
+    def test_generated_kit_and_overwrite_refusal(self):
+        from tempfile import TemporaryDirectory
+        import hashlib
+        with TemporaryDirectory() as temp:
+            dest = Path(temp) / "kit"
+            hashes = human_media.build(dest)
+            self.assertEqual(set(hashes), {"chart.mkv", "chart.srt", "dry.wav"})
+            with self.assertRaises(FileExistsError):
+                human_media.build(dest)
+            for name, digest in hashes.items():
+                self.assertEqual(hashlib.sha256((dest / name).read_bytes()).hexdigest(), digest)
+
     def test_counterbalanced(self):
         self.assertEqual(len(self.rows), 120)
         self.assertEqual(testkit.score(self.rows, "rev", "sha"), 24)
@@ -24,7 +37,7 @@ class Preflight(unittest.TestCase):
 
     def test_fails_closed(self):
         bad = self.rows.copy()
-        for change in (dict(outcome="pending"), dict(stop="yes"), dict(edition_correct="no"),
+        for change in ({None: ["stop=yes"]}, dict(evidence=None), dict(outcome="pending"), dict(stop="yes"), dict(edition_correct="no"),
                        dict(release_correct="no"), dict(evidence=""), dict(seconds=""),
                        dict(revision="other"), dict(receipt="other")):
             bad[0] = self.rows[0] | change

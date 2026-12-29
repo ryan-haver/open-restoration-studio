@@ -70,6 +70,8 @@ def score(rows, revision, receipt):
     expected = set(schedule())
     counts = Counter()
     for row in rows:
+        require(set(row) == set(FIELDS) and all(isinstance(v, str) for v in row.values()),
+                "Each observation must contain exactly the original columns.")
         require(row["revision"] == revision and row["receipt"] == receipt,
                 "Wrong build or checkout evidence.")
         key = row["participant"], row["view"], row["task"]

@@ -2,7 +2,7 @@
 
 Self-hosted tools for restoring video, timing subtitles and recording a dub against the same picture. Start with a six-second practice project. Bring your own media when you are ready.
 
-[Walkthrough](docs/projects.md) · [Operations and deployment](docs/operations.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Release checks](docs/qualification.md) · [MVP checklist](docs/mvp-release.md) · [Product plan](docs/product-plan.md)
+[Walkthrough](docs/projects.md) · [Operations and deployment](docs/operations.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Release checks](docs/qualification.md) · [Human testing](docs/human-testing.md) · [MVP checklist](docs/mvp-release.md) · [Product plan](docs/product-plan.md)
 
 ## Try it locally
 

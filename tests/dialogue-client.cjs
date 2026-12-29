@@ -58,6 +58,17 @@ module.exports = async ({ p, base, root, events, sizes, click, show }) => {
   await click('Discard copy');
   await p.locator('#recovery').waitFor({state:'hidden'});
   await p.locator('#actorVideo').evaluate(video=>{delete video.play;});
+  await p.locator('[name=postRoll]').fill('0');
+  await click('Record line');
+  await p.waitForFunction(() => {
+    const v = document.querySelector('#actorVideo');
+    return !v.paused && v.currentTime > .35 && !v.seeking;
+  });
+  await p.locator('#actorVideo').evaluate(v => { v.currentTime = v.duration - 0.04; });
+  await show('#recovery [data-act=recoverFile]');
+  assert.match(await p.locator('#recovery').innerText(),/-interrupted/);
+  await click('Discard copy');
+  await p.locator('#recovery').waitFor({state:'hidden'});
   await p.locator('[name=punchOut]').uncheck();
   const upload = '**/upload?role=take**';
   let aborted = 0;

@@ -274,6 +274,7 @@ async function start(id, cancelPreview) {
         for (const event of ['pause','waiting','seeking','error'])
           m.v.addEventListener(event, () => {
             if (active !== m) return;
+            if (event === 'seeking' || event === 'error') return interrupted();
             if (m.v.ended || m.v.currentTime * 1000 >= bounds.end) finish().catch(showError);
             else interrupted();
           }, {signal:m.events.signal});
