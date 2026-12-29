@@ -346,7 +346,7 @@ def source_test(spec, out, report):
         "-t",
         "12",
         "-vf",
-        "scale=w='min(854,iw)':h='trunc(ow/dar/2)*2',setsar=1",
+        "scale=w='min(854,trunc(iw/2)*2)':h='max(2,round(ow/dar/2)*2)',setsar=1",
         "-c:v",
         "libx264",
         "-threads",

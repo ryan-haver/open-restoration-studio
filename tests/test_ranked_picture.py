@@ -28,6 +28,25 @@ class RankedWarnings(TestCase):
     def test_ranked_navigation_and_filter(self):
         subprocess.run(["node", Path(__file__).with_name("ranked-warnings.mjs")], check=True)
 
+    def test_joined_shot_seams_use_absolute_frames(self):
+        clock = dict(firstPTS=0, timebase=[1, 1000], fps=[25, 1])
+        parts = [dict(a=10, b=1210, index=3), dict(a=1210, b=1212, index=3)]
+        for source, rendered, expected in (
+            ([100]*4, [100, 111, 100, 100], ("single-frame flash", 1209)),
+            ([100]*4, [100, 100, 111, 100], ("single-frame flash", 1210)),
+            ([80, 90, 100, 100], [80]*4, ("possible freeze", 1209)),
+            ([100]*4, [100]*4, None),
+        ):
+            with patch.object(detail, "decoding", side_effect=[
+                nullcontext(list(map(flat, values))) for values in (source, rendered)
+            ]) as decode:
+                result = list(detail.seam_alerts("source", clock, "joined", clock, 10, (64, 32), parts))
+                self.assertEqual([(v["kind"], v["frame"]) for v in result],
+                                 [expected] if expected else [])
+                self.assertIn("joined", decode.call_args.args[0])
+        parts[1]["index"] = 4
+        self.assertEqual(list(detail.seam_alerts("source", clock, "joined", clock, 10, (64, 32), parts)), [])
+
     def test_flash_confined_to_stable_source(self):
         original = [flat()] * 3
         self.assertFalse(flags(original, original))

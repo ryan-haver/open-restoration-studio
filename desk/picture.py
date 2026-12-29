@@ -19,7 +19,7 @@ from .core import (
     safe,
     space,
 )
-from .detail import assess, decoding, position, seek
+from .detail import assess, decoding, position, seam_alerts, seek
 from .media import (
     pixel_aspect,
     audio_digest,
@@ -184,7 +184,8 @@ def options():
 
 
 def shaped(region):
-    return region.get("polygon") or region.get("ellipse") or region.get("retain", 100) < 100
+    return (region.get("polygon") or region.get("ellipse") or region.get("feather")
+            or region.get("retain", 100) < 100)
 
 
 def stream_masks(args, areas, part, source, target):
@@ -214,39 +215,18 @@ def stream_masks(args, areas, part, source, target):
 def encode_neural(
     shot, proc, ref, clock0, source_size, target, part, session, strength, matrix
 ):
-    from PIL import Image, ImageDraw, ImageFilter
+    from PIL import Image
 
     w, h = target
     sw, sh = source_size
     try:
         args, trim = seek(ref, clock0, part["a"])
         args += ["-vf", f"{trim},scale=iw:ih:in_color_matrix={matrix},format=rgb24"]
-        shaped_areas = any(shaped(r) for r in shot["areas"])
-
         def protected(frame):
-            if shaped_areas:
-                return regions.mask(shot["areas"], frame, source_size, target)
             if not shot["areas"]:
                 return None
-            from PIL import ImageChops
-            mask = Image.new("L", target, 0)
-            for region in shot["areas"]:
-                r = regions.at(region, frame)
-                box = (
-                    math.floor(w * r["x"] / sw), math.floor(h * r["y"] / sh),
-                    math.ceil(w * (r["x"] + r["w"]) / sw) - 1,
-                    math.ceil(h * (r["y"] + r["h"]) / sh) - 1,
-                )
-                layer = Image.new("L", target, 0)
-                margin = math.ceil(region.get("feather", 2) * w / sw)
-                if margin:
-                    ImageDraw.Draw(layer).rectangle(
-                        [box[0]-margin, box[1]-margin, box[2]+margin, box[3]+margin], fill=255
-                    )
-                    layer = layer.filter(ImageFilter.GaussianBlur(max(1, margin/2)))
-                ImageDraw.Draw(layer).rectangle(box, fill=255)
-                mask = ImageChops.lighter(mask, layer)
-            return mask
+            return regions.mask(shot["areas"], frame, source_size, target)
+
         moving = any(r.get("keys") for r in shot["areas"])
         mask = None if moving else protected(part["a"])
         with decoding(args, part["b"] - part["a"], sw * sh * 3, "rgb24") as frames:
@@ -686,6 +666,11 @@ def render(spec, out, report):
         assemble(paths, expected, excerpt, dest)
     measured = clock(["-i", dest], info(["-i", dest]))
     compare_clock(expected, measured)
+    if not archive:
+        observed = {(w["kind"], w["frame"]) for w in warnings}
+        for flag in seam_alerts(ref, c, dest, measured, a, source_size, parts):
+            if (flag["kind"], flag["frame"]) not in observed:
+                warnings.append(flag)
     sound = audio_digest(dest)
     require(
         sound == (audio_digest(excerpt) if sample else origin["sound"]),

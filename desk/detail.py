@@ -136,7 +136,24 @@ def decoding(args, count, size, fmt):
         proc.wait(timeout=10)
 
 
-def assess(ref, clock, a, b, seg, source_size, areas):
+def seam_alerts(ref, source_clock, dest, output_clock, start, source_size, parts):
+    """Read the assembled movie so cached and fresh parts share the same QC."""
+    from itertools import pairwise
+
+    for left, right in pairwise(parts):
+        if left["index"] != right["index"]:
+            continue
+        cut = right["a"]
+        require(left["b"] == cut, "Missing frames at a processing boundary.")
+        result = assess(ref, source_clock, max(left["a"], cut - 2),
+                        min(right["b"], cut + 2), dest, source_size, [],
+                        joined=(output_clock, start))
+        for flag in result["alerts"]:
+            if flag["kind"] in ("single-frame flash", "possible freeze", "luma jump"):
+                yield dict(shot=left["index"], **flag)
+
+
+def assess(ref, clock, a, b, seg, source_size, areas, *, joined=None):
     """Find small, local contrast losses that a full-frame average can hide."""
     from .regions import at, silhouette
     import numpy as np
@@ -145,17 +162,14 @@ def assess(ref, clock, a, b, seg, source_size, areas):
     require(w * h <= 8_500_000, "Use a source analysis raster up to UHD.")
     src, trim = seek(ref, clock, a)
     src += ["-vf", trim + ",format=gray"]
-    rate = F(*clock["fps"])
-    scaled = [
-        "-framerate",
-        f"{rate.numerator}/{rate.denominator}",
-        "-f",
-        "h264",
-        "-i",
-        seg,
-        "-vf",
-        f"scale={w}:{h}:flags=area,format=gray",
-    ]
+    resize = f"scale={w}:{h}:flags=area,format=gray"
+    if joined is not None:
+        output_clock, start = joined
+        scaled, trim_out = seek(seg, output_clock, a - start)
+        scaled += ["-vf", trim_out + "," + resize]
+    else:
+        rate = F(*clock["fps"])
+        scaled = ["-framerate", str(rate), "-f", "h264", "-i", seg, "-vf", resize]
     count = b - a
     tile = min(32, w, h)
     sx = tile * (w // tile)

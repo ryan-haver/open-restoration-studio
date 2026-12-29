@@ -1,6 +1,12 @@
 /** In-memory series fixture. No server, browser, user project or filesystem output. */
 import assert from 'node:assert/strict';
 import './polygon-input.mjs';
+import { previewRange } from '../desk/web/picture.js';
+const palClock = {aspect:[4,3],fps:[25,1],frames:1500};
+assert.deepEqual(previewRange(palClock,[720,576],'archive',0,5), {width:720,height:576,n:125});
+assert.deepEqual(previewRange(palClock,[720,576],'scale',0,5), {width:768,height:576,n:125});
+assert.deepEqual(previewRange({...palClock,aspect:[721,576],fps:[49,2]},[720,576],'scale',0,5),
+  {width:720,height:576,n:122});
 import './ranked-warnings.mjs';
 import './language-context.mjs';
 import './conversion-options.mjs';

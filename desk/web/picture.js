@@ -172,13 +172,25 @@ export function picture(e) {
  <label>Correction file<input type="file" id="correction" accept=".mp4,.mkv,.mov,.avi,.webm"></label><div id="transfer" role="status"></div><small>${e.assets.filter((x) => x.role === 'correction').length} uploaded. Assign a correction in Edit shots.</small></details></section>
  </div><div class="panel stack"><h2>Picture settings</h2>${sampleForm(e)}</div></div>`;
 }
+// Match Python round(Fraction) on half frames and even output dimensions.
+function nearest(num, den) {
+  const whole = Math.floor(num / den);
+  const twice = 2 * (num - whole * den);
+  return whole + Number(twice > den || (twice === den && whole % 2 === 1));
+}
+export function previewRange(c, localSize, treatment, size, seconds) {
+  const archive = treatment === 'archive';
+  const height = archive ? localSize[1] : size || localSize[1];
+  const width = archive ? localSize[0] : nearest(height * c.aspect[0], 2 * c.aspect[1]) * 2;
+  const n = Math.min(c.frames, nearest(seconds * c.fps[0], c.fps[1]));
+  return {width, height, n};
+}
 function estimate() {
   const form = $('[data-form=recipe]');
   if (!form) return;
   const { clock: c, localSize } = state.ep.results.conform;
-  const height = Number(form.elements.size.value) || localSize[1],
-    width = Math.round((height * c.aspect[0]) / c.aspect[1] / 2) * 2;
-  const n = Math.min(c.frames, Math.round((Number(form.elements.sampleLength.value) * c.fps[0]) / c.fps[1]));
+  const { width, height, n } = previewRange(c, localSize, form.elements.treatment.value,
+    Number(form.elements.size.value), Number(form.elements.sampleLength.value));
   const start = Math.max(0, Math.min(c.frames - n, Number(form.elements.sampleStart.value)));
   $('#estimate').textContent =
     `Frames ${start}–${start + n - 1} · ${width} × ${height} active · ${bytes((0.95 * width * height + 18000) * c.frames + 144 * 1048576)} estimated workspace for full render.`;

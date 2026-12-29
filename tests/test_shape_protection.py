@@ -12,6 +12,14 @@ from desk.media import ff
 
 
 class Shapes(unittest.TestCase):
+    def test_distant_shape_preserves_feather(self):
+        box = dict(x=4, y=4, w=10, h=10, feather=4)
+        ellipse = dict(x=48, y=4, w=10, h=10, ellipse=True)
+        def sample(areas):
+            return regions.mask(areas, 0, (64, 32), (96, 64)).crop((0, 0, 48, 50)).tobytes()
+        self.assertTrue(picture.shaped(box))
+        self.assertEqual(sample([box]), sample([box, ellipse]))
+
     def setUp(self):
         self.region = dict(
             x=4, y=8, w=32, h=32,
