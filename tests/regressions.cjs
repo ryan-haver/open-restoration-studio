@@ -326,9 +326,14 @@ async function network(route) {
             const { wav } = await import('./audio-tools.js'),
               { Sound } = await import('./sound.js');
             const sync = Sound.prototype.sync;
+            let trace = null;
             let sound;
             Sound.prototype.sync = function (...args) {
               sound = this;
+              if (trace && this.bed) {
+                const driftMs = Math.round(1000 * (this.p.film.currentTime - this.bed.currentTime));
+                if (args[0] || Math.abs(driftMs) >= 24) trace(args[0] ? 'restart' : 'drift', driftMs);
+              }
               return sync.apply(this, args);
             };
             const film = document.getElementById('film'),
@@ -436,12 +441,26 @@ async function network(route) {
               sound.p.rate = film.playbackRate = rate;
               await changed;
               const ready = once(film, 'seeked');
-              film.currentTime = 1.12;
+              // Leave room for the full 30 probes even on a busy 2x playback clock.
+              film.currentTime = rate === 2 ? 0.12 : 1.12;
               await ready;
               await delay(250);
               const originalStop = sound.stopPreview;
+              const startedAt = performance.now(), events = [];
+              trace = (event, driftMs) => {
+                if (events.length < 4)
+                  events.push({
+                    event,
+                    atMs: Math.round(performance.now() - startedAt),
+                    driftMs,
+                    ready: film.readyState,
+                    seeking: film.seeking,
+                    buffering: sound.p.buffering,
+                  });
+              };
               let stops = 0;
               sound.stopPreview = function () {
+                trace('stop');
                 stops++;
                 return originalStop.call(this);
               };
@@ -450,7 +469,10 @@ async function network(route) {
                 maxErrorMs = 0,
                 jumps = 0,
                 minPeak = 1000;
-              const jump = () => jumps++;
+              const jump = () => {
+                trace('seek');
+                jumps++;
+              };
               mix?.addEventListener('seeking', jump);
               try {
                 for (let j = 0; j < 30; j++) {
@@ -468,6 +490,7 @@ async function network(route) {
               } finally {
                 mix?.removeEventListener('seeking', jump);
                 sound.stopPreview = originalStop;
+                trace = null;
               }
               speeds.push({
                 rate,
@@ -477,6 +500,9 @@ async function network(route) {
                 maxErrorMs,
                 minPeak,
                 advancedMs: Math.round((film.currentTime - begin) * 1000),
+                elapsedMs: Math.round(performance.now() - startedAt),
+                ended: film.ended,
+                events,
               });
             }
             sound.p.pause();
@@ -499,7 +525,8 @@ async function network(route) {
         assert(evidence.afterResume.signalPeak > 40);
         for (const s of evidence.speeds)
           assert(
-            s.stops === 0 &&
+            !s.ended &&
+              s.stops === 0 &&
               s.jumps === 0 &&
               s.inactive === 0 &&
               s.maxErrorMs <= 40 &&
@@ -518,7 +545,8 @@ async function network(route) {
           assert.equal(evidence.atWaiting.mixTime, evidence.stalled.mixTime);
           assert(!evidence.afterResume.mixPaused);
         } else assert(evidence.afterResume.scheduled);
-        assert(evidence.markers.every((sample) => Math.abs(sample.errorMs) <= 40 && !sample.videoPaused));
+        for (const sample of evidence.markers)
+          assert(Math.abs(sample.errorMs) <= 40 && !sample.videoPaused, JSON.stringify(sample));
         break;
       }
       case 'notes': {
